@@ -22,7 +22,7 @@ export default function Document(props: ParentProps) {
         <meta name="twitter:title" content="TinyMCE Component for SolidJS" />
         <meta name="twitter:description" content="TinyMCE Component built for SolidJS" />
         <meta name="twitter:image" content="https://thednp.github.io/tinymce-solid/og-banner.png" />
-        <link id="favicon" rel="shortcut icon" href="/favicon.ico" />
+        <link id="favicon" rel="shortcut icon" href="./favicon.ico" />
 
         <HydrationScript />
       </head>
