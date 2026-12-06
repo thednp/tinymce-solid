@@ -40,7 +40,7 @@ const SolidEditor = () => {
       init={{
         height: 500,
         menubar: false,
-        placeholder: "Type an email content here...",
+        placeholder: "Type an awesome content here...",
         file_picker_types: "image",
         plugins:
           "preview importcss searchreplace autolink autosave save directionality code visualblocks visualchars fullscreen image link media codesample table charmap pagebreak nonbreaking anchor insertdatetime advlist lists wordcount help charmap quickbars emoticons accordion help",

@@ -70,7 +70,12 @@ describe("Test <SolidEditor />", () => {
     expect(editorInstance!.getContent()).to.contain("inline-initial");
   });
 
-  it("initializes a self-hosted editor without a license key", async () => {
+  it("initializes but disables a self-hosted editor without a license key", async () => {
+    // TinyMCE 8 self-hosted requires `license_key: 'gpl'` (or a commercial
+    // key): without either, core tries to load plugins/licensekeymanager (not
+    // shipped in the npm package), logs the "editor is disabled" console error
+    // and puts the editor in readonly mode. The script URL itself is fine —
+    // it is served from demo/public/tinymce via `publicDir`.
     let editorInstance: TinyMCE | undefined;
     renderApp(() => (
       <SolidEditor
@@ -81,6 +86,11 @@ describe("Test <SolidEditor />", () => {
 
     await vi.waitUntil(() => editorInstance?.initialized === true, { timeout: 2000, interval: 50 });
     expect(container.querySelector("iframe")).to.exist;
+    await vi.waitUntil(() => editorInstance!.mode.get() === "readonly", {
+      timeout: 2000,
+      interval: 50,
+    });
+    expect(editorInstance!.mode.get()).to.equal("readonly");
     expect(editorInstance!.getContent()).to.equal("");
   });
 

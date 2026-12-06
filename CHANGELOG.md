@@ -173,3 +173,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `serve:docs` / `start`: `vp preview docs` treated `docs` as the project
   root and looked for `docs/dist`; the script now uses
   `vp preview --outDir docs --port 3000`.
+- Clarified the "editor is disabled" console notice in the browser tests: the
+  self-hosted script URL is served correctly from `demo/public/tinymce` (via
+  `publicDir`); the notice comes from TinyMCE 8 disabling a self-hosted editor
+  that has no `license_key: 'gpl'` (its commercial `licensekeymanager` plugin
+  is not shipped in the npm package). The no-license-key test now asserts the
+  resulting `readonly` mode, and the fixture's debug `console.log` and stale
+  commented-out URLs were removed.
