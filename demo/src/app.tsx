@@ -1,5 +1,4 @@
 import { Show } from "solid-js";
-import { render } from "@solidjs/web";
 import { ColorModeProvider, ColorModeScript } from "@kobalte/core/color-mode";
 import { Separator } from "./components/ui/separator";
 import Header from "./components/Header";
@@ -8,7 +7,7 @@ import SolidEditor from "./components/SolidEditor";
 import { useState, useView } from "./store";
 import "./app.css";
 
-const App = () => {
+export default function App() {
   const [view] = useView();
   const [content] = useState();
   return (
@@ -31,6 +30,4 @@ const App = () => {
       </ColorModeProvider>
     </>
   );
-};
-
-render(() => <App />, document.getElementById("app")!);
+}

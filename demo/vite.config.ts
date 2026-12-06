@@ -6,7 +6,7 @@ import path from "node:path";
 export default defineConfig({
   plugins: [
     tailwindcss(),
-    solidPlugin(),
+    solidPlugin({ ssr: true, start: true }),
     {
       name: "Replace env variables",
       transform(code, id) {

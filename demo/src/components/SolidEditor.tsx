@@ -1,8 +1,12 @@
-import Editor, { type IAllProps } from "~/index";
+import { type IAllProps } from "~/index";
+import { type Component } from "solid-js";
+import { clientOnly } from "@solidjs/web";
 import { useColorMode } from "@kobalte/core/color-mode";
 import { createEffect, createSignal } from "solid-js";
 import { useState } from "../store";
 import { useDisabled } from "../store";
+
+const Editor = clientOnly<Component<IAllProps>>(() => import("~/index"));
 
 const tinymceURL =
   import.meta.env.BASE_URL +
