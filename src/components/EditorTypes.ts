@@ -212,6 +212,11 @@ export type AllEventsCovered = AssertTrue<
   MissingEventProp extends never ? (StaleEventProp extends never ? true : false) : false
 >;
 
+/** Same guard for the wrapper's own integration events (`onScriptsLoad`, ...). */
+export type AllIntegrationEventsCovered = AssertTrue<
+  Exclude<keyof IIntegrationEvents, (typeof eventPropNames)[number]> extends never ? true : false
+>;
+
 export const eventPropTypes: IEventPropTypes = Object.fromEntries(
   eventPropNames.map((name) => [name, true]),
 );

@@ -9,7 +9,9 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     compression({ include: /\.(html|xml|css|json|js|mjs|svg|woff|woff2)$/ }),
-    solidPlugin(),
+    // client start mode: prerenders index.html into dist/client (start mode
+    // hardcodes that outDir, so build:docs copies it into docs/ afterwards)
+    solidPlugin({ start: true }),
     {
       name: "Replace env variables",
       transform(code, id) {

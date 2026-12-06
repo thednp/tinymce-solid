@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added agent and machine-readable guidance through `AGENTS.md` and `llms.txt`.
+- Added agent and machine-readable guidance through `AGENTS.md` (including the
+  pre-release **Publish Check** checklist) and `llms.txt`.
 - Added this `CHANGELOG.md` following the Keep a Changelog format.
 - Added Vite+ as the unified toolchain for dependency management, formatting,
   linting, type checking, testing, and dev/build serving, configured through
@@ -64,9 +65,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `vite-plus/test/browser-playwright` (`playwright()`), as required by
   Vitest 5.
 - Updated CI and CodeQL workflows to install and validate the project with
-  `voidzero-dev/setup-vp` instead of pnpm/Deno/npm steps.
-- Updated the badges workflow to track `solid-js`, `tinymce`, `typescript`,
-  and `vite-plus`.
+  `voidzero-dev/setup-vp` instead of pnpm/Deno/npm steps; CI and publish
+  install the Playwright browser (`vpx playwright install`) before the
+  browser-mode test suite.
+- Upgraded the TinyMCE dependency from 7.x to 8.x (`tinymce` `^8.11.1`); the
+  wrapper now targets TinyMCE 8 (see the `cloudChannel` fix below).
+- Migrated the demo app to Solid Start/SSR for development:
+  `solidPlugin({ ssr: true, start: true })` in `demo/vite.config.ts`,
+  `demo/src/Document.tsx` replaces the deleted `demo/index.html`, and
+  `demo/env.ts` default-exports the (empty) env schema required by
+  `start: true`, with the plugin-generated `demo/solid-env.d.ts` included in
+  the demo `tsconfig.json`.
+- Reworked the browser test suite so every assertion is awaited
+  (`vi.waitUntil`) — failures gate the suite and Vitest reports no unhandled
+  errors; each test disposes its render in `afterEach`, the keyboard-input
+  test runs in its own file (fresh browser page), and `test/utils.test.ts`
+  unit-tests `isTextareaOrInput` / `mergePlugins`. Coverage remains 100%
+  statements/branches/functions/lines.
+- Documented installation with npm, pnpm, bun, and vite-plus (in that order)
+  in the README, and added a Contributing & Releasing section pointing at the
+  Publish Check checklist in `AGENTS.md`.
 - Migrated the library and demo to **Solid 2**: `solid-js` `^2.0.4` +
   `@solidjs/web` `^2.0.4` (web APIs such as `render`/`Dynamic`/`mergeProps`
   moved out of `solid-js/web`), `jsxImportSource: "@solidjs/web"`,
@@ -80,12 +98,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from `@solidjs/web`) and added a `solid-js/web` → `@solidjs/web` resolve
   alias for transitive dependencies that still import the old subpath.
 - Updated all dependencies to their latest compatible versions: `solid-js`
-  `^2.0.4`, `@solidjs/web` `^2.0.4`, `tinymce` `^7.9.3`, `@kobalte/core`
-  `^2.0.0`, `tailwindcss` and `@tailwindcss/vite` `^4.3.5`, `typescript`
-  `^5.9.3`, `@types/node` `^26.6.11`, `playwright` `^1.65.2`,
+  `^2.0.4`, `@solidjs/web` `^2.0.4`, `tinymce` `^8.11.1`, `@kobalte/core`
+  `^2.0.0`, `tailwindcss` and `@tailwindcss/vite` `^4.3.5`, root `typescript`
+  `^7.0.2` (demo `^5.9.3`), `@types/node` `^26.6.11`, `playwright` `^1.65.2`,
   `unplugin-solid` `^3.0.0`, `@solidjs/vite-plugin` `^3.0.1`, Vite+ `1.9.0`
   (Vite `8.4.0`, Vitest `5.1.2`), and more.
-- Raised the `engines.node` requirement to `>=22.18.0` for Vitest 5.
 
 ### Removed
 
@@ -105,6 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `src/components/EditorTypes.ts`, and the `EditorPropTypes` export was removed
   from `src/index.tsx` (event props are detected at runtime via the
   `eventPropTypes` marker map). `IAllProps` is unchanged.
+- Removed the `badges.yml` workflow and the badge-update scripting (`badges`
+  script); version badges are no longer auto-updated by CI.
 
 ### Fixed
 
@@ -144,3 +163,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed the `copy:tiny` script: its `.pnpm/tinymce@*` glob matched multiple
   installed versions and failed; it now removes the old copy and copies the
   resolved `node_modules/tinymce`.
+- Fixed `build:docs` after the demo's Solid Start migration: `start: true`
+  requires `env.ts` to default-export an env schema (now an empty object —
+  the demo declares no custom env vars), and start mode hardcodes its output
+  to `dist/client`, so the docs config builds in client start mode
+  (prerendering `index.html`) and `build:docs` copies `demo/dist/client` into
+  `docs/`. `demo/dist` is now gitignored and `demo/solid-env.d.ts` (generated
+  by the plugin) is included in the demo tsconfig.
+- Fixed `serve:docs` / `start`: `vp preview docs` treated `docs` as the project
+  root and looked for `docs/dist`; the script now uses
+  `vp preview --outDir docs --port 3000`.

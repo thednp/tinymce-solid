@@ -84,12 +84,12 @@ export default function App() {
 
 #### SSR Mode
 
-When using SolidStart in SSR mode, you may want to bring the `clientOnly` loader, since the TinyMCE editor uses mainly the DOM API.
+When using SolidJS 2 in SSR mode with `start` option, you may want to bring the `clientOnly` loader, since the TinyMCE editor uses mainly the DOM API.
 
 ```tsx
-import { clientOnly } from "@solidjs/start";
-import { Component, createSignal } from "solid-js";
 import { type IAllProps } from "tinymce-solid";
+import { clientOnly } from "@solidjs/web";
+import { type Component, createSignal } from "solid-js";
 
 const Editor = clientOnly<Component<IAllProps>>(() => import("tinymce-solid"));
 

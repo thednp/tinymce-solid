@@ -7,6 +7,12 @@
       "@/*": ["./*"]
     }
   },
-  "include": ["./src/**/*", "./env.ts", "./vite.config.ts", "./vite.config.docs.ts"],
+  "include": [
+    "./src/**/*",
+    "./env.ts",
+    "./solid-env.d.ts",
+    "./vite.config.ts",
+    "./vite.config.docs.ts"
+  ],
   "exclude": ["node_modules", "dist", "public"]
 }

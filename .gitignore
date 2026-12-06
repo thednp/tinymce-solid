@@ -13,6 +13,7 @@
 /demo/node_modules
 /demo/.output
 /demo/.vinxi
+/demo/dist
 experiments
 docs
 example
