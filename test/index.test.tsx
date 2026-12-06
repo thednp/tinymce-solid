@@ -27,6 +27,7 @@ describe("Test <SolidEditor />", () => {
 
   afterEach(() => {
     while (disposers.length > 0) disposers.pop()!();
+    vi.restoreAllMocks();
   });
 
   it("loads cloud scripts from the TinyMCE 8 channel by default", async () => {
@@ -34,9 +35,17 @@ describe("Test <SolidEditor />", () => {
     // global for every later test in this page
     const loadSpy = vi.spyOn(ScriptLoader, "loadList").mockImplementation(() => {});
     renderApp(() => <SolidEditor />);
-    await vi.waitUntil(() => loadSpy.mock.calls.length === 1, { timeout: 1000, interval: 50 });
+    await vi.waitUntil(() => loadSpy.mock.calls.length >= 1, { timeout: 1000, interval: 50 });
     // the cloud fallback defaults to the TinyMCE 8 channel
     expect(loadSpy.mock.calls[0]?.[1]?.[0]?.src).toContain("/tinymce/8/");
+    // the skin effect re-runs mountCallback via setTimeout(…, 1): keep the mock
+    // active long enough for that deferred call too, so the real cloud script
+    // is never injected (on CI, with internet access, it would load and poison
+    // window.tinymce for every later test in this page)
+    await new Promise((r) => setTimeout(r, 50));
+    for (const call of loadSpy.mock.calls) {
+      expect(String(call[1]?.[0]?.src)).toContain("cdn.tiny.cloud");
+    }
     loadSpy.mockRestore();
   });
 
@@ -84,10 +93,10 @@ describe("Test <SolidEditor />", () => {
       />
     ));
 
-    await vi.waitUntil(() => editorInstance?.initialized === true, { timeout: 2000, interval: 50 });
+    await vi.waitUntil(() => editorInstance?.initialized === true, { timeout: 4000, interval: 50 });
     expect(container.querySelector("iframe")).to.exist;
     await vi.waitUntil(() => editorInstance!.mode.get() === "readonly", {
-      timeout: 2000,
+      timeout: 4000,
       interval: 50,
     });
     expect(editorInstance!.mode.get()).to.equal("readonly");

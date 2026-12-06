@@ -180,3 +180,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is not shipped in the npm package). The no-license-key test now asserts the
   resulting `readonly` mode, and the fixture's debug `console.log` and stale
   commented-out URLs were removed.
+- Fixed a test-isolation leak that only showed on CI (internet access): the
+  "cloud scripts" test restored its `ScriptLoader.loadList` spy immediately,
+  but the component's skin effect re-runs `mountCallback` via
+  `setTimeout(…, 1)`, so the real CDN script was injected afterwards and
+  replaced `window.tinymce` with the cloud build for every later test in the
+  page (cloud `no-api-key` editors go read-only via online validation, which
+  made the no-license-key test time out). The spy now stays active for a
+  short grace period (covering the deferred re-mount) and
+  `vi.restoreAllMocks()` runs in `afterEach` as a safety net.
