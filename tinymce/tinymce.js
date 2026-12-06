@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 7.9.1 (2025-05-29)
+ * TinyMCE version 8.11.1 (2026-12-03)
  */
 
 (function () {
@@ -93,13 +93,12 @@
     /* eslint-disable @typescript-eslint/no-wrapper-object-types */
     const getPrototypeOf$2 = Object.getPrototypeOf;
     const hasProto = (v, constructor, predicate) => {
-        var _a;
         if (predicate(v, constructor.prototype)) {
             return true;
         }
         else {
             // String-based fallback time
-            return ((_a = v.constructor) === null || _a === void 0 ? void 0 : _a.name) === constructor.name;
+            return v.constructor?.name === constructor.name;
         }
     };
     const typeOf = (x) => {
@@ -120,10 +119,10 @@
     const isType$1 = (type) => (value) => typeOf(value) === type;
     const isSimpleType = (type) => (value) => typeof value === type;
     const eq$1 = (t) => (a) => t === a;
-    const is$4 = (value, constructor) => isObject(value) && hasProto(value, constructor, (o, proto) => getPrototypeOf$2(o) === proto);
+    const is$5 = (value, constructor) => isObject(value) && hasProto(value, constructor, (o, proto) => getPrototypeOf$2(o) === proto);
     const isString = isType$1('string');
     const isObject = isType$1('object');
-    const isPlainObject = (value) => is$4(value, Object);
+    const isPlainObject = (value) => is$5(value, Object);
     const isArray$1 = isType$1('array');
     const isNull = eq$1(null);
     const isBoolean = isSimpleType('boolean');
@@ -164,7 +163,6 @@
     const tripleEquals = (a, b) => {
         return a === b;
     };
-    // eslint-disable-next-line prefer-arrow/prefer-arrow-functions
     function curry(fn, ...initialArgs) {
         return (...restArgs) => {
             const all = initialArgs.concat(restArgs);
@@ -202,6 +200,11 @@
      * strict-null-checks
      */
     class Optional {
+        tag;
+        value;
+        // Sneaky optimisation: every instance of Optional.none is identical, so just
+        // reuse the same object
+        static singletonNone = new Optional(false);
         // The internal representation has a `tag` and a `value`, but both are
         // private: able to be console.logged, but not able to be accessed by code
         constructor(tag, value) {
@@ -369,7 +372,7 @@
          */
         getOrDie(message) {
             if (!this.tag) {
-                throw new Error(message !== null && message !== void 0 ? message : 'Called getOrDie on None');
+                throw new Error(message ?? 'Called getOrDie on None');
             }
             else {
                 return this.value;
@@ -433,15 +436,10 @@
             return this.tag ? `some(${this.value})` : 'none()';
         }
     }
-    // Sneaky optimisation: every instance of Optional.none is identical, so just
-    // reuse the same object
-    Optional.singletonNone = new Optional(false);
 
-    /* eslint-disable @typescript-eslint/unbound-method */
     const nativeSlice = Array.prototype.slice;
     const nativeIndexOf = Array.prototype.indexOf;
     const nativePush = Array.prototype.push;
-    /* eslint-enable */
     const rawIndexOf = (ts, t) => nativeIndexOf.call(ts, t);
     const indexOf$1 = (xs, x) => {
         // The rawIndexOf method does not wrap up in an option. This is for performance reasons.
@@ -504,6 +502,41 @@
         }
         return r;
     };
+    /*
+     * Groups an array into contiguous arrays of like elements. Whether an element is like or not depends on f.
+     *
+     * f is a function that derives a value from an element - e.g. true or false, or a string.
+     * Elements are like if this function generates the same value for them (according to ===).
+     *
+     *
+     * Order of the elements is preserved. Arr.flatten() on the result will return the original list, as with Haskell groupBy function.
+     *  For a good explanation, see the group function (which is a special case of groupBy)
+     *  http://hackage.haskell.org/package/base-4.7.0.0/docs/Data-List.html#v:group
+     */
+    const groupBy = (xs, f) => {
+        if (xs.length === 0) {
+            return [];
+        }
+        else {
+            let wasType = f(xs[0]); // initial case for matching
+            const r = [];
+            let group = [];
+            for (let i = 0, len = xs.length; i < len; i++) {
+                const x = xs[i];
+                const type = f(x);
+                if (type !== wasType) {
+                    r.push(group);
+                    group = [];
+                }
+                wasType = type;
+                group.push(x);
+            }
+            if (group.length !== 0) {
+                r.push(group);
+            }
+            return r;
+        }
+    };
     const foldr = (xs, f, acc) => {
         eachr(xs, (x, i) => {
             acc = f(acc, x, i);
@@ -540,7 +573,17 @@
         }
         return Optional.none();
     };
-    const flatten = (xs) => {
+    const findLastByPredicate = (arr, pred) => {
+        for (let i = arr.length - 1; i >= 0; i--) {
+            if (pred(arr[i], i)) {
+                return Optional.some({ v: arr[i], i });
+            }
+        }
+        return Optional.none();
+    };
+    const findLast = (arr, pred) => findLastByPredicate(arr, pred).map((r) => r.v);
+    const findLastIndex = (arr, pred) => findLastByPredicate(arr, pred).map((r) => r.i);
+    const flatten$1 = (xs) => {
         // Note, this is possible because push supports multiple arguments:
         // http://jsperf.com/concat-push/6
         // Note that in the past, concat() would silently work (very slowly) for array-like objects.
@@ -555,7 +598,7 @@
         }
         return r;
     };
-    const bind$3 = (xs, f) => flatten(map$3(xs, f));
+    const bind$3 = (xs, f) => flatten$1(map$3(xs, f));
     const forall = (xs, pred) => {
         for (let i = 0, len = xs.length; i < len; ++i) {
             const x = xs[i];
@@ -584,9 +627,9 @@
         copy.sort(comparator);
         return copy;
     };
-    const get$b = (xs, i) => i >= 0 && i < xs.length ? Optional.some(xs[i]) : Optional.none();
-    const head = (xs) => get$b(xs, 0);
-    const last$2 = (xs) => get$b(xs, xs.length - 1);
+    const get$c = (xs, i) => i >= 0 && i < xs.length ? Optional.some(xs[i]) : Optional.none();
+    const head = (xs) => get$c(xs, 0);
+    const last$2 = (xs) => get$c(xs, xs.length - 1);
     const from = isFunction(Array.from) ? Array.from : (x) => nativeSlice.call(x);
     const findMap = (arr, f) => {
         for (let i = 0; i < arr.length; i++) {
@@ -616,7 +659,6 @@
     //
     // Use the native keys if it is available (IE9+), otherwise fall back to manually filtering
     const keys = Object.keys;
-    // eslint-disable-next-line @typescript-eslint/unbound-method
     const hasOwnProperty$1 = Object.hasOwnProperty;
     const each$d = (obj, f) => {
         const props = keys(obj);
@@ -669,7 +711,7 @@
     const values = (obj) => {
         return mapToArray(obj, identity);
     };
-    const get$a = (obj, key) => {
+    const get$b = (obj, key) => {
         return has$2(obj, key) ? Optional.from(obj[key]) : Optional.none();
     };
     const has$2 = (obj, key) => hasOwnProperty$1.call(obj, key);
@@ -781,7 +823,7 @@
     /**
      * Creates a new `Result<T, E>` that **does** contain a value.
      */
-    const value$3 = (value) => {
+    const value$2 = (value) => {
         const applyHelper = (fn) => fn(value);
         const constHelper = constant(value);
         const outputHelper = () => output;
@@ -846,9 +888,9 @@
      * the outputted `Result` will contain an error (and that error will be the
      * error passed in).
      */
-    const fromOption = (optional, err) => optional.fold(() => error(err), value$3);
+    const fromOption = (optional, err) => optional.fold(() => error(err), value$2);
     const Result = {
-        value: value$3,
+        value: value$2,
         error,
         fromOption
     };
@@ -856,6 +898,33 @@
     // Use window object as the global if it's available since CSP will block script evals
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const Global = typeof window !== 'undefined' ? window : Function('return this;')();
+
+    /* eslint-disable no-bitwise */
+    const uuidV4Bytes = () => {
+        const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+        // https://tools.ietf.org/html/rfc4122#section-4.1.3
+        // This will first bit mask away the most significant 4 bits (version octet)
+        // then mask in the v4 number we only care about v4 random version at this point so (byte & 0b00001111 | 0b01000000)
+        bytes[6] = bytes[6] & 15 | 64;
+        // https://tools.ietf.org/html/rfc4122#section-4.1.1
+        // This will first bit mask away the highest two bits then masks in the highest bit so (byte & 0b00111111 | 0b10000000)
+        // So it will set the Msb0=1 & Msb1=0 described by the "The variant specified in this document." row in the table
+        bytes[8] = bytes[8] & 63 | 128;
+        return bytes;
+    };
+    const uuidV4String = () => {
+        const uuid = uuidV4Bytes();
+        const getHexRange = (startIndex, endIndex) => {
+            let buff = '';
+            for (let i = startIndex; i <= endIndex; ++i) {
+                const hexByte = uuid[i].toString(16).padStart(2, '0');
+                buff += hexByte;
+            }
+            return buff;
+        };
+        // RFC 4122 UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+        return `${getHexRange(0, 3)}-${getHexRange(4, 5)}-${getHexRange(6, 7)}-${getHexRange(8, 9)}-${getHexRange(10, 15)}`;
+    };
 
     /**
      * Adds two numbers, and wrap to a range.
@@ -885,6 +954,18 @@
         const random$1 = Math.floor(random() * 1000000000);
         unique++;
         return prefix + '_' + random$1 + unique + String(time);
+    };
+    /**
+     * Generate a uuidv4 string
+     * In accordance with RFC 4122 (https://datatracker.ietf.org/doc/html/rfc4122)
+     */
+    const uuidV4 = () => {
+        if (window.isSecureContext) {
+            return window.crypto.randomUUID();
+        }
+        else {
+            return uuidV4String();
+        }
     };
 
     const shallow$1 = (old, nu) => {
@@ -917,7 +998,7 @@
     /**
      * **Is** the value stored inside this Optional object equal to `rhs`?
      */
-    const is$3 = (lhs, rhs, comparator = tripleEquals) => lhs.exists((left) => comparator(left, rhs));
+    const is$4 = (lhs, rhs, comparator = tripleEquals) => lhs.exists((left) => comparator(left, rhs));
     /**
      * Are these two Optional objects equal? Equality here means either they're both
      * `Some` (and the values are equal under the comparator) or they're both `None`.
@@ -941,6 +1022,7 @@
     */
     const lift2 = (oa, ob, f) => oa.isSome() && ob.isSome() ? Optional.some(f(oa.getOrDie(), ob.getOrDie())) : Optional.none();
     const lift3 = (oa, ob, oc, f) => oa.isSome() && ob.isSome() && oc.isSome() ? Optional.some(f(oa.getOrDie(), ob.getOrDie(), oc.getOrDie())) : Optional.none();
+    const flatten = (oot) => oot.bind(identity);
     // This can help with type inference, by specifying the type param on the none case, so the caller doesn't have to.
     const someIf = (b, a) => b ? Optional.some(a) : Optional.none();
 
@@ -1018,7 +1100,7 @@
             set,
         };
     };
-    const value$2 = () => {
+    const value$1 = () => {
         const subject = singleton(noop);
         const on = (f) => subject.get().each(f);
         return {
@@ -1066,13 +1148,42 @@
     const lTrim = blank(/^\s+/g);
     const rTrim = blank(/\s+$/g);
     const isNotEmpty = (s) => s.length > 0;
-    const isEmpty$3 = (s) => !isNotEmpty(s);
+    const isEmpty$5 = (s) => !isNotEmpty(s);
     const repeat = (s, count) => count <= 0 ? '' : new Array(count + 1).join(s);
     const toInt = (value, radix = 10) => {
         const num = parseInt(value, radix);
         return isNaN(num) ? Optional.none() : Optional.some(num);
     };
 
+    // Run a function fn after rate ms. If another invocation occurs
+    // during the time it is waiting, update the arguments f will run
+    // with (but keep the current schedule)
+    const adaptable = (fn, rate) => {
+        let timer = null;
+        let args = null;
+        const cancel = () => {
+            if (!isNull(timer)) {
+                clearTimeout(timer);
+                timer = null;
+                args = null;
+            }
+        };
+        const throttle = (...newArgs) => {
+            args = newArgs;
+            if (isNull(timer)) {
+                timer = setTimeout(() => {
+                    const tempArgs = args;
+                    timer = null;
+                    args = null;
+                    fn.apply(null, tempArgs);
+                }, rate);
+            }
+        };
+        return {
+            cancel,
+            throttle
+        };
+    };
     // Run a function fn after rate ms. If another invocation occurs
     // during the time it is waiting, ignore it completely.
     const first$1 = (fn, rate) => {
@@ -1134,6 +1245,7 @@
 
     const zeroWidth = '\uFEFF';
     const nbsp = '\u00A0';
+    const ellipsis = '\u2026';
     const isZwsp$2 = (char) => char === zeroWidth;
     const removeZwsp = (s) => s.replace(/\uFEFF/g, '');
 
@@ -1231,7 +1343,7 @@
         const isiPad = os.isiOS() && /ipad/i.test(userAgent) === true;
         const isiPhone = os.isiOS() && !isiPad;
         const isMobile = os.isiOS() || os.isAndroid();
-        const isTouch = isMobile || mediaMatch('(pointer:coarse)');
+        const isTouch = isMobile || !mediaMatch('(any-pointer:fine)');
         const isTablet = isiPad || !isiPhone && isMobile && mediaMatch('(min-device-width:768px)');
         const isPhone = isiPhone || isMobile && !isTablet;
         const iOSwebview = browser.isSafari() && os.isiOS() && /safari/i.test(userAgent) === false;
@@ -1290,7 +1402,7 @@
     const detectBrowser$1 = (browsers, userAgentData) => {
         return findMap(userAgentData.brands, (uaBrand) => {
             const lcBrand = uaBrand.brand.toLowerCase();
-            return find$2(browsers, (browser) => { var _a; return lcBrand === ((_a = browser.brand) === null || _a === void 0 ? void 0 : _a.toLowerCase()); })
+            return find$2(browsers, (browser) => lcBrand === browser.brand?.toLowerCase())
                 .map((info) => ({
                 current: info.name,
                 version: Version.nu(parseInt(uaBrand.version, 10), 0)
@@ -1453,14 +1565,7 @@
     };
     const Browser = {
         unknown: unknown$1,
-        nu: nu$2,
-        edge: constant(edge),
-        chromium: constant(chromium),
-        ie: constant(ie),
-        opera: constant(opera),
-        firefox: constant(firefox),
-        safari: constant(safari)
-    };
+        nu: nu$2};
 
     const windows = 'Windows';
     const ios = 'iOS';
@@ -1498,16 +1603,7 @@
     };
     const OperatingSystem = {
         unknown,
-        nu: nu$1,
-        windows: constant(windows),
-        ios: constant(ios),
-        android: constant(android),
-        linux: constant(linux),
-        macos: constant(macos),
-        solaris: constant(solaris),
-        freebsd: constant(freebsd),
-        chromeos: constant(chromeos)
-    };
+        nu: nu$1};
 
     const detect$2 = (userAgent, userAgentDataOpt, mediaMatch) => {
         const browsers = PlatformInfo.browsers();
@@ -1662,7 +1758,7 @@
      * @param {String} type Optional type to check for.
      * @return {Boolean} true/false if the object is of the specified type.
      */
-    const is$2 = (obj, type) => {
+    const is$3 = (obj, type) => {
         if (!type) {
             return obj !== undefined;
         }
@@ -1798,7 +1894,7 @@
          * @return {Boolean} true/false state if the object is an array or not.
          */
         isArray: isArray,
-        is: is$2,
+        is: is$3,
         /**
          * Converts the specified object into a real JavaScript array.
          *
@@ -1994,7 +2090,7 @@
     const ELEMENT = 1;
     const TEXT = 3;
 
-    const is$1 = (element, selector) => {
+    const is$2 = (element, selector) => {
         const dom = element.dom;
         if (dom.nodeType !== ELEMENT) {
             return false;
@@ -2042,6 +2138,7 @@
         const d2 = e2.dom;
         return d1 === d2 ? false : d1.contains(d2);
     };
+    const is$1 = is$2;
 
     /**
      * Applies f repeatedly until it completes (by returning Optional.none()).
@@ -2070,12 +2167,12 @@
     const type$1 = (element) => element.dom.nodeType;
     const isType = (t) => (element) => type$1(element) === t;
     const isComment$1 = (element) => type$1(element) === COMMENT || name(element) === '#comment';
-    const isHTMLElement$1 = (element) => isElement$7(element) && isPrototypeOf(element.dom);
-    const isElement$7 = isType(ELEMENT);
+    const isHTMLElement$1 = (element) => isElement$8(element) && isPrototypeOf(element.dom);
+    const isElement$8 = isType(ELEMENT);
     const isText$c = isType(TEXT);
     const isDocument$2 = isType(DOCUMENT);
     const isDocumentFragment$1 = isType(DOCUMENT_FRAGMENT);
-    const isTag = (tag) => (e) => isElement$7(e) && name(e) === tag;
+    const isTag = (tag) => (e) => isElement$8(e) && name(e) === tag;
 
     /**
      * The document associated with the current element
@@ -2116,14 +2213,14 @@
     const siblings = (element) => {
         // TODO: Refactor out children so we can just not add self instead of filtering afterwards
         const filterSelf = (elements) => filter$5(elements, (x) => !eq(element, x));
-        return parent(element).map(children$1).map(filterSelf).getOr([]);
+        return parent(element).map(children$2).map(filterSelf).getOr([]);
     };
     const prevSibling = (element) => Optional.from(element.dom.previousSibling).map(SugarElement.fromDom);
     const nextSibling = (element) => Optional.from(element.dom.nextSibling).map(SugarElement.fromDom);
     // This one needs to be reversed, so they're still in DOM order
     const prevSiblings = (element) => reverse(toArray(element, prevSibling));
     const nextSiblings = (element) => toArray(element, nextSibling);
-    const children$1 = (element) => map$3(element.dom.childNodes, SugarElement.fromDom);
+    const children$2 = (element) => map$3(element.dom.childNodes, SugarElement.fromDom);
     const child$1 = (element, index) => {
         const cs = element.dom.childNodes;
         return Optional.from(cs[index]).map(SugarElement.fromDom);
@@ -2178,7 +2275,7 @@
     const getOriginalEventTarget = (event) => {
         if (isNonNullable(event.target)) {
             const el = SugarElement.fromDom(event.target);
-            if (isElement$7(el) && isOpenShadowHost(el)) {
+            if (isElement$8(el) && isOpenShadowHost(el)) {
                 // When target element is inside Shadow DOM we need to take first element from composedPath
                 // otherwise we'll get Shadow Root parent, not actual target element.
                 if (event.composed && event.composedPath) {
@@ -2247,16 +2344,16 @@
         return element.dom === root.activeElement;
     };
     // Note: assuming that activeElement will always be a HTMLElement (maybe we should add a runtime check?)
-    const active$1 = (root = getDocument()) => Optional.from(root.dom.activeElement).map(SugarElement.fromDom);
+    const active = (root = getDocument()) => Optional.from(root.dom.activeElement).map(SugarElement.fromDom);
     /**
      * Return the descendant element that has focus.
      * Use instead of SelectorFind.descendant(container, ':focus')
      *  because the :focus selector relies on keyboard focus.
      */
-    const search = (element) => active$1(getRootNode(element))
+    const search = (element) => active(getRootNode(element))
         .filter((e) => element.dom.contains(e.dom));
 
-    const before$3 = (marker, element) => {
+    const before$4 = (marker, element) => {
         const parent$1 = parent(marker);
         parent$1.each((v) => {
             v.dom.insertBefore(element.dom, marker.dom);
@@ -2270,7 +2367,7 @@
                 append$1(v, element);
             });
         }, (v) => {
-            before$3(v, element);
+            before$4(v, element);
         });
     };
     const prepend = (parent, element) => {
@@ -2285,10 +2382,15 @@
         parent.dom.appendChild(element.dom);
     };
     const wrap$2 = (element, wrapper) => {
-        before$3(element, wrapper);
+        before$4(element, wrapper);
         append$1(wrapper, element);
     };
 
+    const before$3 = (marker, elements) => {
+        each$e(elements, (x) => {
+            before$4(marker, x);
+        });
+    };
     const after$3 = (marker, elements) => {
         each$e(elements, (x, i) => {
             const e = i === 0 ? marker : elements[i - 1];
@@ -2316,7 +2418,7 @@
             throw new Error('Attribute value was not simple');
         }
     };
-    const set$4 = (element, key, value) => {
+    const set$5 = (element, key, value) => {
         rawSet(element.dom, key, value);
     };
     const setAll$1 = (element, attrs) => {
@@ -2325,12 +2427,12 @@
             rawSet(dom, k, v);
         });
     };
-    const get$9 = (element, key) => {
+    const get$a = (element, key) => {
         const v = element.dom.getAttribute(key);
         // undefined is the more appropriate value for JS, and this matches JQuery
         return v === null ? undefined : v;
     };
-    const getOpt = (element, key) => Optional.from(get$9(element, key));
+    const getOpt = (element, key) => Optional.from(get$a(element, key));
     const has$1 = (element, key) => {
         const dom = element.dom;
         // return false for non-element nodes, no point in throwing an error
@@ -2355,7 +2457,7 @@
         // than removing every child node manually.
         // The following is (probably) safe for performance as 99.9% of the time the trick works and
         // Traverse.children will return an empty array.
-        each$e(children$1(element), (rogue) => {
+        each$e(children$2(element), (rogue) => {
             remove$8(rogue);
         });
     };
@@ -2366,7 +2468,7 @@
         }
     };
     const unwrap = (wrapper) => {
-        const children = children$1(wrapper);
+        const children = children$2(wrapper);
         if (children.length > 0) {
             after$3(wrapper, children);
         }
@@ -2389,7 +2491,7 @@
     const mutate = (original, tag) => {
         const nu = shallowAs(original, tag);
         after$4(original, nu);
-        const children = children$1(original);
+        const children = children$2(original);
         append(nu, children);
         remove$8(original);
         return nu;
@@ -2399,12 +2501,12 @@
         const doc = scope || document;
         const div = doc.createElement('div');
         div.innerHTML = html;
-        return children$1(SugarElement.fromDom(div));
+        return children$2(SugarElement.fromDom(div));
     };
     const fromDom$1 = (nodes) => map$3(nodes, SugarElement.fromDom);
 
-    const get$8 = (element) => element.dom.innerHTML;
-    const set$3 = (element, content) => {
+    const get$9 = (element) => element.dom.innerHTML;
+    const set$4 = (element, content) => {
         const owner = owner$1(element);
         const docDom = owner.dom;
         // FireFox has *terrible* performance when using innerHTML = x
@@ -2418,14 +2520,12 @@
         const container = SugarElement.fromTag('div');
         const clone = SugarElement.fromDom(element.dom.cloneNode(true));
         append$1(container, clone);
-        return get$8(container);
+        return get$9(container);
     };
 
     // some elements, such as mathml, don't have style attributes
     // others, such as angular elements, have style attributes that aren't a CSSStyleDeclaration
-    const isSupported = (dom) => 
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    dom.style !== undefined && isFunction(dom.style.getPropertyValue);
+    const isSupported = (dom) => dom.style !== undefined && isFunction(dom.style.getPropertyValue);
 
     // Node.contains() is very, very, very good performance
     // http://jsperf.com/closest-vs-contains/5
@@ -2440,6 +2540,14 @@
         }
         const doc = dom.ownerDocument;
         return getShadowRoot(SugarElement.fromDom(dom)).fold(() => doc.body.contains(dom), compose1(inBody, getShadowHost));
+    };
+    const body = () => getBody(SugarElement.fromDom(document));
+    const getBody = (doc) => {
+        const b = doc.dom.body;
+        if (b === null || b === undefined) {
+            throw new Error('Body is not available yet');
+        }
+        return SugarElement.fromDom(b);
     };
 
     const internalSet = (dom, property, value) => {
@@ -2467,7 +2575,7 @@
             dom.style.removeProperty(property);
         }
     };
-    const set$2 = (element, property, value) => {
+    const set$3 = (element, property, value) => {
         const dom = element.dom;
         internalSet(dom, property, value);
     };
@@ -2483,7 +2591,7 @@
      *
      * https://developer.mozilla.org/en-US/docs/Web/CSS/used_value
      */
-    const get$7 = (element, property) => {
+    const get$8 = (element, property) => {
         const dom = element.dom;
         /*
          * IE9 and above per
@@ -2528,7 +2636,7 @@
     const remove$7 = (element, property) => {
         const dom = element.dom;
         internalRemove(dom, property);
-        if (is$3(getOpt(element, 'style').map(trim$4), '')) {
+        if (is$4(getOpt(element, 'style').map(trim$4), '')) {
             // No more styles left, remove the style attribute as well
             remove$9(element, 'style');
         }
@@ -2582,7 +2690,7 @@
             const r = getOffset(element);
             // zero or null means non-standard or disconnected, fall back to CSS
             if (r <= 0 || r === null) {
-                const css = get$7(element, name);
+                const css = get$8(element, name);
                 // ugh this feels dirty, but it saves cycles
                 return parseFloat(css) || 0;
             }
@@ -2592,7 +2700,7 @@
         // although these calculations only seem relevant for quirks mode, and edge cases TBIO doesn't rely on
         const getOuter = get;
         const aggregate = (element, properties) => foldl(properties, (acc, property) => {
-            const val = get$7(element, property);
+            const val = get$8(element, property);
             const value = val === undefined ? 0 : parseInt(val, 10);
             return isNaN(value) ? acc : acc + value;
         }, 0);
@@ -2616,7 +2724,7 @@
         const dom = element.dom;
         return inBody(element) ? dom.getBoundingClientRect().height : dom.offsetHeight;
     });
-    const get$6 = (element) => api$1.get(element);
+    const get$7 = (element) => api$1.get(element);
 
     const r = (left, top) => {
         const translate = (x, y) => r(left + x, top + y);
@@ -2650,8 +2758,8 @@
         if (body === element.dom) {
             return SugarPosition(body.offsetLeft, body.offsetTop);
         }
-        const scrollTop = firstDefinedOrZero(win === null || win === void 0 ? void 0 : win.pageYOffset, html.scrollTop);
-        const scrollLeft = firstDefinedOrZero(win === null || win === void 0 ? void 0 : win.pageXOffset, html.scrollLeft);
+        const scrollTop = firstDefinedOrZero(win?.pageYOffset, html.scrollTop);
+        const scrollLeft = firstDefinedOrZero(win?.pageXOffset, html.scrollLeft);
         const clientTop = firstDefinedOrZero(html.clientTop, body.clientTop);
         const clientLeft = firstDefinedOrZero(html.clientLeft, body.clientLeft);
         return viewport(element).translate(scrollLeft - clientLeft, scrollTop - clientTop);
@@ -2670,7 +2778,7 @@
     };
 
     // get scroll position (x,y) relative to document _doc (or global if not supplied)
-    const get$5 = (_DOC) => {
+    const get$6 = (_DOC) => {
         const doc = _DOC !== undefined ? _DOC.dom : document;
         // ASSUMPTION: This is for cross-browser support, body works for Safari & EDGE, and when we have an iframe body scroller
         const x = doc.body.scrollLeft || doc.documentElement.scrollLeft;
@@ -2683,6 +2791,15 @@
         const win = doc.defaultView;
         if (win) {
             win.scrollTo(x, y);
+        }
+    };
+    // call f() preserving the original scroll position relative to document doc
+    const preserve$1 = (doc, f) => {
+        const before = get$6(doc);
+        f();
+        const after = get$6(doc);
+        if (before.top !== after.top || before.left !== after.left) {
+            to(before.left, before.top, doc);
         }
     };
     // TBIO-4472 Safari 10 - Scrolling typeahead with keyboard scrolls page
@@ -2719,7 +2836,7 @@
     };
 
     const fromElements = (elements, scope) => {
-        const doc = scope || document;
+        const doc = document;
         const fragment = doc.createDocumentFragment();
         each$e(elements, (element) => {
             fragment.appendChild(element.dom);
@@ -2728,25 +2845,25 @@
     };
 
     const api = NodeValue(isText$c, 'text');
-    const get$4 = (element) => api.get(element);
+    const get$5 = (element) => api.get(element);
     const getOption = (element) => api.getOption(element);
-    const set$1 = (element, value) => api.set(element, value);
+    const set$2 = (element, value) => api.set(element, value);
 
     // Methods for handling attributes that contain a list of values <div foo="alpha beta theta">
     const read$4 = (element, attr) => {
-        const value = get$9(element, attr);
+        const value = get$a(element, attr);
         return value === undefined || value === '' ? [] : value.split(' ');
     };
     const add$4 = (element, attr, id) => {
         const old = read$4(element, attr);
         const nu = old.concat([id]);
-        set$4(element, attr, nu.join(' '));
+        set$5(element, attr, nu.join(' '));
         return true;
     };
     const remove$6 = (element, attr, id) => {
         const nu = filter$5(read$4(element, attr), (v) => v !== id);
         if (nu.length > 0) {
-            set$4(element, attr, nu.join(' '));
+            set$5(element, attr, nu.join(' '));
         }
         else {
             remove$9(element, attr);
@@ -2766,7 +2883,7 @@
         }
     };
 
-    const ancestor$4 = (scope, predicate, isRoot) => {
+    const ancestor$5 = (scope, predicate, isRoot) => {
         let element = scope.dom;
         const stop = isFunction(isRoot) ? isRoot : never;
         while (element.parentNode) {
@@ -2781,10 +2898,10 @@
         }
         return Optional.none();
     };
-    const closest$4 = (scope, predicate, isRoot) => {
+    const closest$5 = (scope, predicate, isRoot) => {
         // This is required to avoid ClosestOrAncestor passing the predicate to itself
         const is = (s, test) => test(s);
-        return ClosestOrAncestor(is, ancestor$4, scope, predicate, isRoot);
+        return ClosestOrAncestor(is, ancestor$5, scope, predicate, isRoot);
     };
     const sibling$1 = (scope, predicate) => {
         const element = scope.dom;
@@ -2816,21 +2933,21 @@
         return descend(scope.dom);
     };
 
-    const ancestor$3 = (scope, selector, isRoot) => ancestor$4(scope, (e) => is$1(e, selector), isRoot);
+    const ancestor$4 = (scope, selector, isRoot) => ancestor$5(scope, (e) => is$2(e, selector), isRoot);
     const descendant$1 = (scope, selector) => one(selector, scope);
     // Returns Some(closest ancestor element (sugared)) matching 'selector' up to isRoot, or None() otherwise
-    const closest$3 = (scope, selector, isRoot) => {
-        const is = (element, selector) => is$1(element, selector);
-        return ClosestOrAncestor(is, ancestor$3, scope, selector, isRoot);
+    const closest$4 = (scope, selector, isRoot) => {
+        const is = (element, selector) => is$2(element, selector);
+        return ClosestOrAncestor(is, ancestor$4, scope, selector, isRoot);
     };
 
     // IE11 Can return undefined for a classList on elements such as math, so we make sure it's not undefined before attempting to use it.
     const supports = (element) => element.dom.classList !== undefined;
-    const get$3 = (element) => read$4(element, 'class');
+    const get$4 = (element) => read$4(element, 'class');
     const add$3 = (element, clazz) => add$4(element, 'class', clazz);
     const remove$5 = (element, clazz) => remove$6(element, 'class', clazz);
     const toggle$2 = (element, clazz) => {
-        if (contains$2(get$3(element), clazz)) {
+        if (contains$2(get$4(element), clazz)) {
             return remove$5(element, clazz);
         }
         else {
@@ -2854,7 +2971,7 @@
         }
     };
     const cleanClass = (element) => {
-        const classList = supports(element) ? element.dom.classList : get$3(element);
+        const classList = supports(element) ? element.dom.classList : get$4(element);
         // classList is a "live list", so this is up to date already
         if (classList.length === 0) {
             // No more classes left, remove the class attribute as well
@@ -2893,26 +3010,32 @@
         });
     };
 
-    const closest$2 = (target) => closest$3(target, '[contenteditable]');
+    const closest$3 = (target) => closest$4(target, '[contenteditable]');
     const isEditable$2 = (element, assumeEditable = false) => {
         if (inBody(element)) {
             return element.dom.isContentEditable;
         }
         else {
             // Find the closest contenteditable element and check if it's editable
-            return closest$2(element).fold(constant(assumeEditable), (editable) => getRaw(editable) === 'true');
+            return closest$3(element).fold(constant(assumeEditable), (editable) => getRaw(editable) === 'true');
         }
     };
     const getRaw = (element) => element.dom.contentEditable;
-    const set = (element, editable) => {
+    const set$1 = (element, editable) => {
         element.dom.contentEditable = editable ? 'true' : 'false';
     };
 
-    const children = (scope, predicate) => filter$5(children$1(scope), predicate);
+    const get$3 = (element) => element.dom.textContent;
+    const set = (element, value) => {
+        element.dom.textContent = value;
+    };
+
+    const ancestors$1 = (scope, predicate, isRoot) => filter$5(parents$1(scope, isRoot), predicate);
+    const children$1 = (scope, predicate) => filter$5(children$2(scope), predicate);
     const descendants$1 = (scope, predicate) => {
         let result = [];
         // Recurse.toArray() might help here
-        each$e(children$1(scope), (x) => {
+        each$e(children$2(scope), (x) => {
             if (predicate(x)) {
                 result = result.concat([x]);
             }
@@ -2921,13 +3044,29 @@
         return result;
     };
 
+    // For all of the following:
+    //
+    // jQuery does siblings of firstChild. IE9+ supports scope.dom.children (similar to Traverse.children but elements only).
+    // Traverse should also do this (but probably not by default).
+    //
+    const ancestors = (scope, selector, isRoot) => 
+    // It may surprise you to learn this is exactly what JQuery does
+    // TODO: Avoid all this wrapping and unwrapping
+    ancestors$1(scope, (e) => is$2(e, selector), isRoot);
+    const children = (scope, selector) => 
+    // It may surprise you to learn this is exactly what JQuery does
+    // TODO: Avoid all the wrapping and unwrapping
+    children$1(scope, (e) => is$2(e, selector));
     const descendants = (scope, selector) => all(selector, scope);
 
-    const ancestor$2 = (scope, predicate, isRoot) => ancestor$4(scope, predicate, isRoot).isSome();
+    const ancestor$3 = (scope, predicate, isRoot) => ancestor$5(scope, predicate, isRoot).isSome();
     const sibling = (scope, predicate) => sibling$1(scope, predicate).isSome();
     const descendant = (scope, predicate) => descendant$2(scope, predicate).isSome();
 
-    const ancestor$1 = (scope, selector, isRoot) => ancestor$3(scope, selector, isRoot).isSome();
+    const ancestor$2 = (element, target) => ancestor$3(element, curry(eq, target));
+
+    const ancestor$1 = (scope, selector, isRoot) => ancestor$4(scope, selector, isRoot).isSome();
+    const closest$2 = (scope, selector, isRoot) => closest$4(scope, selector, isRoot).isSome();
 
     const ensureIsRoot = (isRoot) => isFunction(isRoot) ? isRoot : never;
     const ancestor = (scope, transform, isRoot) => {
@@ -2956,7 +3095,7 @@
     // For the purposes of finding cursor positions only allow text nodes with content,
     // but trim removes &nbsp; and that's allowed
     text.trim().length !== 0 || text.indexOf(nbsp) > -1).isSome();
-    const isContentEditableFalse$b = (elem) => isHTMLElement$1(elem) && (get$9(elem, 'contenteditable') === 'false');
+    const isContentEditableFalse$b = (elem) => isHTMLElement$1(elem) && (get$a(elem, 'contenteditable') === 'false');
     const elementsWithCursorPosition = ['img', 'br'];
     const isCursorPosition = (elem) => {
         const hasCursorPosition = isTextNodeWithCursorPosition(elem);
@@ -3027,21 +3166,18 @@
         range
     };
 
-    const caretPositionFromPoint = (doc, x, y) => {
-        var _a;
-        return Optional.from((_a = doc.caretPositionFromPoint) === null || _a === void 0 ? void 0 : _a.call(doc, x, y))
-            .bind((pos) => {
-            // It turns out that Firefox can return null for pos.offsetNode
-            if (pos.offsetNode === null) {
-                return Optional.none();
-            }
-            const r = doc.createRange();
-            r.setStart(pos.offsetNode, pos.offset);
-            r.collapse();
-            return Optional.some(r);
-        });
-    };
-    const caretRangeFromPoint = (doc, x, y) => { var _a; return Optional.from((_a = doc.caretRangeFromPoint) === null || _a === void 0 ? void 0 : _a.call(doc, x, y)); };
+    const caretPositionFromPoint = (doc, x, y) => Optional.from(doc.caretPositionFromPoint?.(x, y))
+        .bind((pos) => {
+        // It turns out that Firefox can return null for pos.offsetNode
+        if (pos.offsetNode === null) {
+            return Optional.none();
+        }
+        const r = doc.createRange();
+        r.setStart(pos.offsetNode, pos.offset);
+        r.collapse();
+        return Optional.some(r);
+    });
+    const caretRangeFromPoint = (doc, x, y) => Optional.from(doc.caretRangeFromPoint?.(x, y));
     const availableSearch = (doc, x, y) => {
         if (doc.caretPositionFromPoint) {
             return caretPositionFromPoint(doc, x, y); // defined standard, firefox only
@@ -3105,6 +3241,37 @@
     };
     const getAtPoint = (win, x, y) => fromPoint$1(win, x, y);
 
+    const getNaturalSize = (img) => ({
+        width: img.naturalWidth,
+        height: img.naturalHeight
+    });
+    const waitForImageSize = (img, errorMessage) => new Promise((resolve, reject) => {
+        const resolveSize = () => {
+            resolve(getNaturalSize(img));
+        };
+        if (img.complete) {
+            resolveSize();
+        }
+        else {
+            const onLoad = () => {
+                img.removeEventListener('error', onError);
+                resolveSize();
+            };
+            const onError = () => {
+                img.removeEventListener('load', onLoad);
+                reject(new Error(errorMessage));
+            };
+            img.addEventListener('load', onLoad, { once: true });
+            img.addEventListener('error', onError, { once: true });
+        }
+    });
+    const getImageSizeFromImg = (img) => waitForImageSize(img, `Failed to get image dimensions for: ${img.src}`);
+    const getImageSizeFromUrl = (url) => {
+        const img = document.createElement('img');
+        img.src = url;
+        return getImageSizeFromImg(img);
+    };
+
     const get$2 = (_win) => {
         const win = _win === undefined ? window : _win;
         if (detect$1().browser.isFirefox()) {
@@ -3126,7 +3293,7 @@
     const getBounds = (_win) => {
         const win = _win === undefined ? window : _win;
         const doc = win.document;
-        const scroll = get$5(SugarElement.fromDom(doc));
+        const scroll = get$6(SugarElement.fromDom(doc));
         return get$2(win).fold(() => {
             const html = win.document.documentElement;
             // Don't use window.innerWidth/innerHeight here, as we don't want to include scrollbars
@@ -3152,6 +3319,8 @@
      * } while (walker.next());
      */
     class DomTreeWalker {
+        rootNode;
+        node;
         constructor(startNode, rootNode) {
             this.node = startNode;
             this.rootNode = rootNode;
@@ -3244,6 +3413,93 @@
         }
     }
 
+    const isNodeType = (type) => {
+        return (node) => {
+            return !!node && node.nodeType === type;
+        };
+    };
+    // Firefox can allow you to get a selection on a restricted node, such as file/number inputs. These nodes
+    // won't implement the Object prototype, so Object.getPrototypeOf() will return null or something similar.
+    const isRestrictedNode = (node) => !!node && !Object.getPrototypeOf(node);
+    const isElement$7 = isNodeType(1);
+    const isHTMLElement = (node) => isElement$7(node) && isHTMLElement$1(SugarElement.fromDom(node));
+    const isSVGElement = (node) => isElement$7(node) && node.namespaceURI === 'http://www.w3.org/2000/svg';
+    const matchNodeName$1 = (name) => {
+        const lowerCasedName = name.toLowerCase();
+        return (node) => isNonNullable(node) && node.nodeName.toLowerCase() === lowerCasedName;
+    };
+    const matchNodeNames$1 = (names) => {
+        const lowerCasedNames = names.map((s) => s.toLowerCase());
+        return (node) => {
+            if (node && node.nodeName) {
+                const nodeName = node.nodeName.toLowerCase();
+                return contains$2(lowerCasedNames, nodeName);
+            }
+            return false;
+        };
+    };
+    const matchStyleValues = (name, values) => {
+        const items = values.toLowerCase().split(' ');
+        return (node) => {
+            if (isElement$7(node)) {
+                const win = node.ownerDocument.defaultView;
+                if (win) {
+                    for (let i = 0; i < items.length; i++) {
+                        const computed = win.getComputedStyle(node, null);
+                        const cssValue = computed ? computed.getPropertyValue(name) : null;
+                        if (cssValue === items[i]) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+    };
+    const hasAttribute = (attrName) => {
+        return (node) => {
+            return isElement$7(node) && node.hasAttribute(attrName);
+        };
+    };
+    const isBogus$1 = (node) => isElement$7(node) && node.hasAttribute('data-mce-bogus');
+    const isBogusAll = (node) => isElement$7(node) && node.getAttribute('data-mce-bogus') === 'all';
+    const isTable$2 = (node) => isElement$7(node) && node.tagName === 'TABLE';
+    const hasContentEditableState = (value) => {
+        return (node) => {
+            if (isHTMLElement(node)) {
+                if (node.contentEditable === value) {
+                    return true;
+                }
+                if (node.getAttribute('data-mce-contenteditable') === value) {
+                    return true;
+                }
+            }
+            return false;
+        };
+    };
+    const isTextareaOrInput = matchNodeNames$1(['textarea', 'input']);
+    const isText$b = isNodeType(3);
+    const isCData = isNodeType(4);
+    const isPi = isNodeType(7);
+    const isComment = isNodeType(8);
+    const isDocument$1 = isNodeType(9);
+    const isDocumentFragment = isNodeType(11);
+    const isBr$7 = matchNodeName$1('br');
+    const isImg = matchNodeName$1('img');
+    const isAnchor = matchNodeName$1('a');
+    const isContentEditableTrue$3 = hasContentEditableState('true');
+    const isContentEditableFalse$a = hasContentEditableState('false');
+    const isEditingHost = (node) => isHTMLElement(node) && node.isContentEditable && isNonNullable(node.parentElement) && !node.parentElement.isContentEditable;
+    const isTableCell$3 = matchNodeNames$1(['td', 'th']);
+    const isTableCellOrCaption = matchNodeNames$1(['td', 'th', 'caption']);
+    const isTemplate = matchNodeName$1('template');
+    const isMedia$2 = matchNodeNames$1(['video', 'audio', 'object', 'embed']);
+    const isListItem$3 = matchNodeName$1('li');
+    const isDetails = matchNodeName$1('details');
+    const isSummary$1 = matchNodeName$1('summary');
+    const ucVideoNodeName = 'uc-video';
+    const isUcVideo = matchNodeName$1(ucVideoNodeName);
+
     const whiteSpaceRegExp = /^[ \t\r\n]*$/;
     const isWhitespaceText = (text) => whiteSpaceRegExp.test(text);
     const isZwsp$1 = (text) => {
@@ -3285,90 +3541,6 @@
         return result.str;
     };
 
-    const isNodeType = (type) => {
-        return (node) => {
-            return !!node && node.nodeType === type;
-        };
-    };
-    // Firefox can allow you to get a selection on a restricted node, such as file/number inputs. These nodes
-    // won't implement the Object prototype, so Object.getPrototypeOf() will return null or something similar.
-    const isRestrictedNode = (node) => !!node && !Object.getPrototypeOf(node);
-    const isElement$6 = isNodeType(1);
-    const isHTMLElement = (node) => isElement$6(node) && isHTMLElement$1(SugarElement.fromDom(node));
-    const isSVGElement = (node) => isElement$6(node) && node.namespaceURI === 'http://www.w3.org/2000/svg';
-    const matchNodeName = (name) => {
-        const lowerCasedName = name.toLowerCase();
-        return (node) => isNonNullable(node) && node.nodeName.toLowerCase() === lowerCasedName;
-    };
-    const matchNodeNames = (names) => {
-        const lowerCasedNames = names.map((s) => s.toLowerCase());
-        return (node) => {
-            if (node && node.nodeName) {
-                const nodeName = node.nodeName.toLowerCase();
-                return contains$2(lowerCasedNames, nodeName);
-            }
-            return false;
-        };
-    };
-    const matchStyleValues = (name, values) => {
-        const items = values.toLowerCase().split(' ');
-        return (node) => {
-            if (isElement$6(node)) {
-                const win = node.ownerDocument.defaultView;
-                if (win) {
-                    for (let i = 0; i < items.length; i++) {
-                        const computed = win.getComputedStyle(node, null);
-                        const cssValue = computed ? computed.getPropertyValue(name) : null;
-                        if (cssValue === items[i]) {
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        };
-    };
-    const hasAttribute = (attrName) => {
-        return (node) => {
-            return isElement$6(node) && node.hasAttribute(attrName);
-        };
-    };
-    const isBogus$1 = (node) => isElement$6(node) && node.hasAttribute('data-mce-bogus');
-    const isBogusAll = (node) => isElement$6(node) && node.getAttribute('data-mce-bogus') === 'all';
-    const isTable$2 = (node) => isElement$6(node) && node.tagName === 'TABLE';
-    const hasContentEditableState = (value) => {
-        return (node) => {
-            if (isHTMLElement(node)) {
-                if (node.contentEditable === value) {
-                    return true;
-                }
-                if (node.getAttribute('data-mce-contenteditable') === value) {
-                    return true;
-                }
-            }
-            return false;
-        };
-    };
-    const isTextareaOrInput = matchNodeNames(['textarea', 'input']);
-    const isText$b = isNodeType(3);
-    const isCData = isNodeType(4);
-    const isPi = isNodeType(7);
-    const isComment = isNodeType(8);
-    const isDocument$1 = isNodeType(9);
-    const isDocumentFragment = isNodeType(11);
-    const isBr$6 = matchNodeName('br');
-    const isImg = matchNodeName('img');
-    const isAnchor = matchNodeName('a');
-    const isContentEditableTrue$3 = hasContentEditableState('true');
-    const isContentEditableFalse$a = hasContentEditableState('false');
-    const isEditingHost = (node) => isHTMLElement(node) && node.isContentEditable && isNonNullable(node.parentElement) && !node.parentElement.isContentEditable;
-    const isTableCell$3 = matchNodeNames(['td', 'th']);
-    const isTableCellOrCaption = matchNodeNames(['td', 'th', 'caption']);
-    const isMedia$2 = matchNodeNames(['video', 'audio', 'object', 'embed']);
-    const isListItem$2 = matchNodeName('li');
-    const isDetails = matchNodeName('details');
-    const isSummary$1 = matchNodeName('summary');
-
     const defaultOptionValues = {
         skipBogus: true,
         includeZwsp: false,
@@ -3379,15 +3551,15 @@
         const startNode = SugarElement.fromDom(node);
         const whitespaceElements = schema.getWhitespaceElements();
         const predicate = (node) => has$2(whitespaceElements, name(node));
-        return ancestor$2(startNode, predicate, curry(eq, rootElement));
+        return ancestor$3(startNode, predicate, curry(eq, rootElement));
     };
     const isNamedAnchor = (node) => {
-        return isElement$6(node) && node.nodeName === 'A' && !node.hasAttribute('href') && (node.hasAttribute('name') || node.hasAttribute('id'));
+        return isElement$7(node) && node.nodeName === 'A' && !node.hasAttribute('href') && (node.hasAttribute('name') || node.hasAttribute('id'));
     };
     const isNonEmptyElement$1 = (node, schema) => {
-        return isElement$6(node) && has$2(schema.getNonEmptyElements(), node.nodeName);
+        return isElement$7(node) && has$2(schema.getNonEmptyElements(), node.nodeName);
     };
-    const isBookmark = hasAttribute('data-mce-bookmark');
+    const isBookmark$1 = hasAttribute('data-mce-bookmark');
     const hasNonEditableParent = (node) => parentElement(SugarElement.fromDom(node)).exists((parent) => !isEditable$2(parent));
     const isWhitespace$1 = (node, rootNode, schema) => isWhitespaceText(node.data)
         && !hasWhitespacePreserveParent(node, rootNode, schema);
@@ -3397,7 +3569,7 @@
     const isContentNode = (schema, node, rootNode, options) => {
         return isFunction(options.isContent) && options.isContent(node)
             || isNonEmptyElement$1(node, schema)
-            || isBookmark(node)
+            || isBookmark$1(node)
             || isNamedAnchor(node)
             || isText$a(node, rootNode, schema, options)
             || isContentEditableFalse$a(node)
@@ -3417,7 +3589,7 @@
         }
         const walker = new DomTreeWalker(node, targetNode);
         do {
-            if (options.skipBogus && isElement$6(node)) {
+            if (options.skipBogus && isElement$7(node)) {
                 const bogusValue = node.getAttribute('data-mce-bogus');
                 if (bogusValue) {
                     node = walker.next(bogusValue === 'all');
@@ -3428,7 +3600,7 @@
                 node = walker.next(true);
                 continue;
             }
-            if (isBr$6(node)) {
+            if (isBr$7(node)) {
                 brCount++;
                 node = walker.next();
                 continue;
@@ -3440,7 +3612,7 @@
         } while (node);
         return brCount <= 1;
     };
-    const isEmpty$2 = (schema, elm, options) => {
+    const isEmpty$4 = (schema, elm, options) => {
         return isEmptyNode(schema, elm.dom, { checkRootAsContent: true, ...options });
     };
     const isContent$1 = (schema, node, options) => {
@@ -3464,7 +3636,7 @@
     const toScopeType = (node) => nodeNameToNamespaceType(node.nodeName);
     const namespaceElements = ['svg', 'math'];
     const createNamespaceTracker = () => {
-        const currentScope = value$2();
+        const currentScope = value$1();
         const current = () => currentScope.get().map(toScopeType).getOr('html');
         const track = (node) => {
             if (isNonHtmlElementRoot(node)) {
@@ -3513,11 +3685,10 @@
         return filter$5(scope.querySelectorAll(transparentSelector), (transparent) => updateTransparent(blocksSelector, transparent));
     };
     const trimEdge = (schema, el, leftSide) => {
-        var _a;
         const childPropertyName = leftSide ? 'lastChild' : 'firstChild';
         for (let child = el[childPropertyName]; child; child = child[childPropertyName]) {
             if (isEmptyNode(schema, child, { checkRootAsContent: true })) {
-                (_a = child.parentNode) === null || _a === void 0 ? void 0 : _a.removeChild(child);
+                child.parentNode?.removeChild(child);
                 return;
             }
         }
@@ -3555,12 +3726,12 @@
         const isBlock = (el) => name(el) in blocksElements;
         const isRoot = (el) => eq(el, rootNode);
         each$e(fromDom$1(transparentBlocks), (transparentBlock) => {
-            ancestor$4(transparentBlock, isBlock, isRoot).each((parentBlock) => {
-                const invalidChildren = children(transparentBlock, (el) => isBlock(el) && !schema.isValidChild(name(parentBlock), name(el)));
+            ancestor$5(transparentBlock, isBlock, isRoot).each((parentBlock) => {
+                const invalidChildren = children$1(transparentBlock, (el) => isBlock(el) && !schema.isValidChild(name(parentBlock), name(el)));
                 if (invalidChildren.length > 0) {
                     const stateScope = parentElement(parentBlock);
                     each$e(invalidChildren, (child) => {
-                        ancestor$4(child, isBlock, isRoot).each((parentBlock) => {
+                        ancestor$5(child, isBlock, isRoot).each((parentBlock) => {
                             split$2(schema, parentBlock.dom, child.dom);
                         });
                     });
@@ -3592,22 +3763,22 @@
         const parents = parents$1(SugarElement.fromDom(caretParent), isRoot);
         // Check the element just above below the root so in if caretParent is I in this
         // case <body><p><b><i>|</i></b></p></body> it would use the P as the scope
-        get$b(parents, parents.length - 2).filter(isElement$7).fold(() => updateChildren(schema, root), (scope) => updateChildren(schema, scope.dom));
+        get$c(parents, parents.length - 2).filter(isElement$8).fold(() => updateChildren(schema, root), (scope) => updateChildren(schema, scope.dom));
     };
     const hasBlockAttr = (el) => el.hasAttribute(transparentBlockAttr);
     const isTransparentElementName = (schema, name) => has$2(schema.getTransparentElements(), name);
-    const isTransparentElement = (schema, node) => isElement$6(node) && isTransparentElementName(schema, node.nodeName);
+    const isTransparentElement = (schema, node) => isElement$7(node) && isTransparentElementName(schema, node.nodeName);
     const isTransparentBlock = (schema, node) => isTransparentElement(schema, node) && hasBlockAttr(node);
     const isTransparentInline = (schema, node) => isTransparentElement(schema, node) && !hasBlockAttr(node);
     const isTransparentAstBlock = (schema, node) => node.type === 1 && isTransparentElementName(schema, node.name) && isString(node.attr(transparentBlockAttr));
 
     const browser$2 = detect$1().browser;
-    const firstElement = (nodes) => find$2(nodes, isElement$7);
+    const firstElement = (nodes) => find$2(nodes, isElement$8);
     // Firefox has a bug where caption height is not included correctly in offset calculations of tables
     // this tries to compensate for that by detecting if that offsets are incorrect and then remove the height
     const getTableCaptionDeltaY = (elm) => {
         if (browser$2.isFirefox() && name(elm) === 'table') {
-            return firstElement(children$1(elm)).filter((elm) => {
+            return firstElement(children$2(elm)).filter((elm) => {
                 return name(elm) === 'caption';
             }).bind((caption) => {
                 return firstElement(nextSiblings(caption)).map((body) => {
@@ -3630,7 +3801,7 @@
         if (elm) {
             // Use getBoundingClientRect if it exists since it's faster than looping offset nodes
             // Fallback to offsetParent calculations if the body isn't static better since it stops at the body root
-            if (rootElm === body && elm.getBoundingClientRect && get$7(SugarElement.fromDom(body), 'position') === 'static') {
+            if (rootElm === body && elm.getBoundingClientRect && get$8(SugarElement.fromDom(body), 'position') === 'static') {
                 const pos = elm.getBoundingClientRect();
                 // Add scroll offsets from documentElement or body since IE with the wrong box model will use d.body and so do WebKit
                 // Also remove the body/documentelement clientTop/clientLeft on IE 6, 7 since they offset the position
@@ -3656,6 +3827,18 @@
         return { x, y };
     };
 
+    const getCrossOrigin$1 = (url, settings) => {
+        const crossOriginFn = settings.crossOrigin;
+        if (settings.contentCssCors) {
+            return 'anonymous';
+        }
+        else if (isFunction(crossOriginFn)) {
+            return crossOriginFn(url);
+        }
+        else {
+            return undefined;
+        }
+    };
     const StyleSheetLoader = (documentOrShadowRoot, settings = {}) => {
         let idCount = 0;
         const loadedStates = {};
@@ -3667,6 +3850,9 @@
         const _setContentCssCors = (contentCssCors) => {
             settings.contentCssCors = contentCssCors;
         };
+        const _setCrossOrigin = (crossOrigin) => {
+            settings.crossOrigin = crossOrigin;
+        };
         const addStyle = (element) => {
             append$1(getStyleContainer(edos), element);
         };
@@ -3674,7 +3860,7 @@
             const styleContainer = getStyleContainer(edos);
             descendant$1(styleContainer, '#' + id).each(remove$8);
         };
-        const getOrCreateState = (url) => get$a(loadedStates, url).getOrThunk(() => ({
+        const getOrCreateState = (url) => get$b(loadedStates, url).getOrThunk(() => ({
             id: 'mce-u' + (idCount++),
             passed: [],
             failed: [],
@@ -3734,18 +3920,19 @@
                 type: 'text/css',
                 id: state.id
             });
-            if (settings.contentCssCors) {
-                set$4(linkElem, 'crossOrigin', 'anonymous');
+            const crossorigin = getCrossOrigin$1(url, settings);
+            if (crossorigin !== undefined) {
+                set$5(linkElem, 'crossOrigin', crossorigin);
             }
             if (settings.referrerPolicy) {
                 // Note: Don't use link.referrerPolicy = ... here as it doesn't work on Safari
-                set$4(linkElem, 'referrerpolicy', settings.referrerPolicy);
+                set$5(linkElem, 'referrerpolicy', settings.referrerPolicy);
             }
             link = linkElem.dom;
             link.onload = passed;
             link.onerror = failed;
             addStyle(linkElem);
-            set$4(linkElem, 'href', urlWithSuffix);
+            set$5(linkElem, 'href', urlWithSuffix);
         });
         /**
          * Loads the specified css string in as a style element with an unique key.
@@ -3796,7 +3983,7 @@
          */
         const unload = (url) => {
             const urlWithSuffix = Tools._addCacheSuffix(url);
-            get$a(loadedStates, urlWithSuffix).each((state) => {
+            get$b(loadedStates, urlWithSuffix).each((state) => {
                 const count = --state.count;
                 if (count === 0) {
                     delete loadedStates[urlWithSuffix];
@@ -3811,7 +3998,7 @@
          * @param {String} key Key of CSS style resource to unload.
          */
         const unloadRawCss = (key) => {
-            get$a(loadedStates, key).each((state) => {
+            get$b(loadedStates, key).each((state) => {
                 const count = --state.count;
                 if (count === 0) {
                     delete loadedStates[key];
@@ -3838,7 +4025,8 @@
             unloadRawCss,
             unloadAll,
             _setReferrerPolicy,
-            _setContentCssCors
+            _setContentCssCors,
+            _setCrossOrigin
         };
     };
 
@@ -3877,7 +4065,7 @@
     // eg. "<p><span>a</span> <span>b</span></p>" should keep space between a and b
     const isKeepTextNode = (node, root, schema) => isText$b(node) && node.data.length > 0 && surroundedByInlineContent(node, root, schema);
     // Keep elements as long as they have any children
-    const isKeepElement = (node) => isElement$6(node) ? node.childNodes.length > 0 : false;
+    const isKeepElement = (node) => isElement$7(node) ? node.childNodes.length > 0 : false;
     const isDocument = (node) => isDocumentFragment(node) || isDocument$1(node);
     // W3C valid browsers tend to leave empty nodes to the left/right side of the contents - this makes sense
     // but we don't want that in our code since it serves no purpose for the end user
@@ -3888,9 +4076,8 @@
     // this function will then trim off empty edges and produce:
     //   <p>text 1</p><b>CHOP</b><p>text 2</p>
     const trimNode = (dom, node, schema, root) => {
-        var _a;
         const rootNode = root || node;
-        if (isElement$6(node) && isBookmarkNode$2(node)) {
+        if (isElement$7(node) && isBookmarkNode$2(node)) {
             return node;
         }
         const children = node.childNodes;
@@ -3898,10 +4085,10 @@
             trimNode(dom, children[i], schema, rootNode);
         }
         // If the only child is a bookmark then move it up
-        if (isElement$6(node)) {
+        if (isElement$7(node)) {
             const currentChildren = node.childNodes;
             if (currentChildren.length === 1 && isBookmarkNode$2(currentChildren[0])) {
-                (_a = node.parentNode) === null || _a === void 0 ? void 0 : _a.insertBefore(currentChildren[0], node);
+                node.parentNode?.insertBefore(currentChildren[0], node);
             }
         }
         // Remove any empty nodes
@@ -4203,7 +4390,6 @@
     //  math - currently not supported.
     //  meta - Only allowed if the `itemprop` attribute is set so very special.
     //  slot - We only want these to be accepted in registered custom components.
-    //  template - Not supported since the HTML inside it is stored in a `content` property fragment so needs special treatment.
     // Extra element in `phrasing`: command keygen
     //
     // Missing elements in `flow` compared to HTML5 spec at 2034-01-30 (timestamped since the spec is constantly evolving)
@@ -4224,7 +4410,7 @@
             const transparentContent = 'a ins del canvas map';
             blockContent += ' article aside details dialog figure main header footer hgroup section nav ' + transparentContent;
             phrasingContent += ' audio canvas command data datalist mark meter output picture ' +
-                'progress time wbr video ruby bdi keygen svg';
+                'progress template time wbr video ruby bdi keygen svg';
         }
         // Add HTML4 elements unless it's html5-strict
         if (type !== 'html5-strict') {
@@ -4320,7 +4506,7 @@
         add('title hr noscript br');
         add('base', 'href target');
         add('link', 'href rel media hreflang type sizes hreflang');
-        add('meta', 'name http-equiv content charset');
+        add('meta', 'name http-equiv content charset property'); // Property is an RDFa spec attribute.
         add('style', 'media type scoped');
         add('script', 'src async defer type charset');
         add('body', 'onafterprint onbeforeprint onbeforeunload onblur onerror onfocus ' +
@@ -4373,6 +4559,7 @@
             add('canvas', 'width height', flowContent);
             add('data', 'value', phrasingContent);
             add('video', 'src crossorigin poster preload autoplay mediagroup loop ' +
+                'controlslist disablepictureinpicture disableremoteplayback playsinline ' +
                 'muted controls width height buffered', [flowContent, 'track source'].join(' '));
             add('audio', 'src crossorigin preload autoplay mediagroup loop muted controls ' +
                 'buffered volume', [flowContent, 'track source'].join(' '));
@@ -4647,12 +4834,12 @@
         }
     };
     const Schema = (settings = {}) => {
-        var _a;
         const elements = {};
         const children = {};
         let patternElements = [];
         const customElementsMap = {};
         const specialElements = {};
+        const componentUrls = {};
         // Creates an lookup table map object for the specified option or the default value
         const createLookupTable = (option, defaultValue, extendWith) => {
             const value = settings[option];
@@ -4670,7 +4857,7 @@
                 return makeMap$2(value, /[, ]/, makeMap$2(value.toUpperCase(), /[, ]/));
             }
         };
-        const schemaType = (_a = settings.schema) !== null && _a !== void 0 ? _a : 'html5';
+        const schemaType = settings.schema ?? 'html5';
         const schemaItems = makeSchema(schemaType);
         // Allow all elements and attributes if verify_html is set to false
         if (settings.verify_html === false) {
@@ -4694,7 +4881,7 @@
             'blockquote center dir fieldset header footer article section hgroup aside main nav figure');
         const blockElementsMap = createLookupTable('block_elements', 'hr table tbody thead tfoot ' +
             'th tr td li ol ul caption dl dt dd noscript menu isindex option ' +
-            'datalist select optgroup figcaption details summary html body multicol listing', textBlockElementsMap);
+            'datalist select optgroup figcaption details summary html body multicol listing colgroup col', textBlockElementsMap);
         const textInlineElementsMap = createLookupTable('text_inline_elements', 'span strong b em i font s strike u var cite ' +
             'dfn code mark q sup sub samp');
         const transparentElementsMap = createLookupTable('transparent_elements', 'a ins del canvas map');
@@ -4707,7 +4894,7 @@
         const addValidElements = (validElements) => {
             const globalElement = Optional.from(elements['@']);
             const hasPatternsRegExp = /[*?+]/;
-            each$e(parseValidElementsRules(globalElement, validElements !== null && validElements !== void 0 ? validElements : ''), ({ name, element, aliasName }) => {
+            each$e(parseValidElementsRules(globalElement, validElements ?? ''), ({ name, element, aliasName }) => {
                 if (aliasName) {
                     elements[aliasName] = element;
                 }
@@ -4732,14 +4919,13 @@
             addValidElements(validElements);
         };
         const addCustomElement = (name, spec) => {
-            var _a, _b;
             // Flush cached items since we are altering the default maps
             delete mapCache.text_block_elements;
             delete mapCache.block_elements;
             const inline = spec.extends ? !isBlock(spec.extends) : false;
             const cloneName = spec.extends;
             children[name] = cloneName ? children[cloneName] : {};
-            customElementsMap[name] = cloneName !== null && cloneName !== void 0 ? cloneName : name;
+            customElementsMap[name] = cloneName ?? name;
             // Treat all custom elements as being non-empty by default
             nonEmptyElementsMap[name.toUpperCase()] = {};
             nonEmptyElementsMap[name] = {};
@@ -4764,7 +4950,7 @@
                     customRule.attributesOrder.push(name);
                     customRule.attributes[name] = {};
                 };
-                const customRule = (_a = elements[name]) !== null && _a !== void 0 ? _a : {};
+                const customRule = elements[name] ?? {};
                 delete customRule.attributesDefault;
                 delete customRule.attributesForced;
                 delete customRule.attributePatterns;
@@ -4788,7 +4974,7 @@
             }
             // Add custom pad empty rule
             if (isBoolean(spec.padEmpty)) {
-                const customRule = (_b = elements[name]) !== null && _b !== void 0 ? _b : {};
+                const customRule = elements[name] ?? {};
                 customRule.paddEmpty = spec.padEmpty;
                 elements[name] = customRule;
             }
@@ -4826,13 +5012,22 @@
             }
         };
         const addCustomElementsFromString = (customElements) => {
-            each$e(parseCustomElementsRules(customElements !== null && customElements !== void 0 ? customElements : ''), ({ name, cloneName }) => {
+            each$e(parseCustomElementsRules(customElements ?? ''), ({ name, cloneName }) => {
                 addCustomElement(name, { extends: cloneName });
             });
         };
+        const addComponentUrl = (elementName, componentUrl) => {
+            componentUrls[elementName] = componentUrl;
+        };
         const addCustomElements = (customElements) => {
             if (isObject(customElements)) {
-                each$d(customElements, (spec, name) => addCustomElement(name, spec));
+                each$d(customElements, (spec, name) => {
+                    const componentUrl = spec.componentUrl;
+                    if (isString(componentUrl)) {
+                        addComponentUrl(name, componentUrl);
+                    }
+                    addCustomElement(name, spec);
+                });
             }
             else if (isString(customElements)) {
                 addCustomElementsFromString(customElements);
@@ -4840,7 +5035,7 @@
         };
         // Adds valid children to the schema object
         const addValidChildren = (validChildren) => {
-            each$e(parseValidChildrenRules(validChildren !== null && validChildren !== void 0 ? validChildren : ''), ({ operation, name, validChildren }) => {
+            each$e(parseValidChildrenRules(validChildren ?? ''), ({ operation, name, validChildren }) => {
                 const parent = operation === 'replace' ? { '#comment': {} } : children[name];
                 const processNodeName = (name) => {
                     if (operation === 'remove') {
@@ -5188,6 +5383,13 @@
          * @method addValidChildren
          * @param {String} valid_children Valid children elements string to parse
          */
+        /**
+         * Returns an object of all custom elements that have component URLs.
+         *
+         * @method getComponentUrls
+         * @return {Object} Object with where key is the component and the value is the url for that component.
+         */
+        const getComponentUrls = constant(componentUrls);
         setup();
         return {
             type: schemaType,
@@ -5208,6 +5410,7 @@
             getWhitespaceElements,
             getTransparentElements,
             getSpecialElements,
+            getComponentUrls,
             isValidChild,
             isValid,
             isBlock,
@@ -5217,7 +5420,7 @@
             addValidElements,
             setValidElements,
             addCustomElements,
-            addValidChildren
+            addValidChildren,
         };
     };
 
@@ -5234,7 +5437,6 @@
         return hexColour(value);
     };
 
-    /* eslint-disable no-console */
     const rgbRegex = /^\s*rgb\s*\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)\s*\)\s*$/i;
     // This regex will match rgba(0, 0, 0, 0.5) or rgba(0, 0, 0, 50%) , or without commas
     const rgbaRegex = /^\s*rgba\s*\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*((?:\d?\.\d+|\d+)%?)\s*\)\s*$/i;
@@ -5295,6 +5497,11 @@
      *
      * console.log(tinymce.html.Styles().serialize(styles));
      */
+    // Quoted names, functions and !important are left alone; a quoted name containing a comma splits into parts that still contain the quotes
+    const quoteFontName = (font) => {
+        const name = font.trim();
+        return /\s/.test(name) && !/['"()!]/.test(name) ? font.replace(name, `'${name}'`) : font;
+    };
     const Styles = (settings = {}, schema) => {
         /* jshint maxlen:255 */
         /* eslint max-len:0 */
@@ -5314,6 +5521,7 @@
             encodingLookup[encodingItems[i]] = invisibleChar + i;
             encodingLookup[invisibleChar + i] = encodingItems[i];
         }
+        // eslint-disable-next-line consistent-this
         const self = {
             /**
              * Parses the specified style value into an object collection. This parser will also
@@ -5458,12 +5666,16 @@
                     let matches;
                     while ((matches = styleRegExp.exec(css))) {
                         styleRegExp.lastIndex = matches.index + matches[0].length;
-                        let name = matches[1].replace(trimRightRegExp, '').toLowerCase();
+                        let name = matches[1].replace(trimRightRegExp, '');
                         let value = matches[2].replace(trimRightRegExp, '');
                         if (name && value) {
                             // Decode escaped sequences like \65 -> e
                             name = decodeHexSequences(name);
                             value = decodeHexSequences(value);
+                            // Custom properties (--*) keep user case; standard names normalize to lowercase
+                            if (!name.startsWith('--')) {
+                                name = name.toLowerCase();
+                            }
                             // Skip properties with double quotes and sequences like \" \' in their names
                             // See 'mXSS Attacks: Attacking well-secured Web-Applications by using innerHTML Mutations'
                             // https://cure53.de/fp170.pdf
@@ -5478,14 +5690,14 @@
                             if (name === 'font-weight' && value === '700') {
                                 value = 'bold';
                             }
-                            else if (name === 'color' || name === 'background-color') { // Lowercase colors like RED
-                                value = value.toLowerCase();
-                            }
                             // Convert RGB colors to HEX
                             if (getColorFormat(value) === 'rgb') {
                                 fromString(value).each((rgba) => {
                                     value = rgbaToHexString(toString(rgba)).toLowerCase();
                                 });
+                            }
+                            if (name === 'font-family') {
+                                value = map$3(value.split(','), quoteFontName).join(',');
                             }
                             // Convert URLs and force them into url('value') format
                             value = value.replace(urlOrStrRegExp, processUrl);
@@ -5499,7 +5711,9 @@
                     compress('border', '-style');
                     compress('padding', '');
                     compress('margin', '');
-                    compress2('border', 'border-width', 'border-style', 'border-color');
+                    if (!/(#.* rgb(a?)\(.*)|(rgb(a?)\(.*\) )/.test(styles['border-color'])) {
+                        compress2('border', 'border-width', 'border-style', 'border-color');
+                    }
                     // Remove pointless border, IE produces these
                     if (styles.border === 'medium none') {
                         delete styles.border;
@@ -5574,7 +5788,8 @@
         webkitMovementX: true,
         webkitMovementY: true,
         keyIdentifier: true,
-        mozPressure: true
+        mozPressure: true,
+        mozInputSource: true,
     };
     // Note: We can't rely on `instanceof` here as it won't work if the event was fired from another window.
     // Additionally, the constructor name might be `MouseEvent` or similar so we can't rely on the constructor name.
@@ -5584,7 +5799,7 @@
     // An event needs normalizing if it doesn't have the prevent default function or if it's a native event
     const needsNormalizing = (event) => isNullable(event.preventDefault) || isNativeEvent(event);
     const clone$2 = (originalEvent, data) => {
-        const event = data !== null && data !== void 0 ? data : {};
+        const event = data ?? {};
         // Copy all properties from the original event
         for (const name in originalEvent) {
             // Some properties are deprecated and produces a warning so don't include them
@@ -5610,12 +5825,11 @@
         return event;
     };
     const normalize$3 = (type, originalEvent, fallbackTarget, data) => {
-        var _a;
         const event = clone$2(originalEvent, data);
         event.type = type;
         // Normalize target IE uses srcElement
         if (isNullable(event.target)) {
-            event.target = (_a = event.srcElement) !== null && _a !== void 0 ? _a : fallbackTarget;
+            event.target = event.srcElement ?? fallbackTarget;
         }
         if (needsNormalizing(originalEvent)) {
             // Add preventDefault method
@@ -5730,11 +5944,14 @@
      * This class enables you to bind/unbind native events to elements and normalize it's behavior across browsers.
      */
     class EventUtils {
+        static Event = new EventUtils();
+        // State if the DOMContentLoaded was executed or not
+        domLoaded = false;
+        events = {};
+        expando;
+        hasFocusIn;
+        count = 1;
         constructor() {
-            // State if the DOMContentLoaded was executed or not
-            this.domLoaded = false;
-            this.events = {};
-            this.count = 1;
             this.expando = eventExpandoPrefix + (+new Date()).toString(32);
             this.hasFocusIn = 'onfocusin' in document.documentElement;
             this.count = 1;
@@ -5882,7 +6099,7 @@
                     // IE will fail here since it can't delete properties from window
                     delete target[this.expando];
                 }
-                catch (_a) {
+                catch {
                     // IE will set it to null
                     target[this.expando] = null;
                 }
@@ -6005,7 +6222,6 @@
             }
         }
     }
-    EventUtils.Event = new EventUtils();
 
     /**
      * Utility class for various DOM manipulation and retrieval functions.
@@ -6028,7 +6244,7 @@
             remove$9(elm, name);
         }
         else {
-            set$4(elm, name, value);
+            set$5(elm, name, value);
         }
     };
     // Convert camel cased names back to hyphenated names
@@ -6051,7 +6267,7 @@
         return idx;
     };
     const updateInternalStyleAttr = (styles, elm) => {
-        const rawValue = get$9(elm, 'style');
+        const rawValue = get$a(elm, 'style');
         const value = styles.serialize(styles.parse(rawValue), name(elm));
         legacySetAttribute(elm, internalStyleName, value);
     };
@@ -6069,7 +6285,7 @@
             remove$7($elm, normalizedName);
         }
         else {
-            set$2($elm, normalizedName, convertStyleToString(cssValue, normalizedName));
+            set$3($elm, normalizedName, convertStyleToString(cssValue, normalizedName));
         }
     };
     const setupAttrHooks = (styles, settings, getContext) => {
@@ -6086,7 +6302,7 @@
             },
             get: (elm, name) => {
                 const sugarElm = SugarElement.fromDom(elm);
-                return get$9(sugarElm, 'data-mce-' + name) || get$9(sugarElm, name);
+                return get$a(sugarElm, 'data-mce-' + name) || get$a(sugarElm, name);
             }
         };
         const attrHooks = {
@@ -6105,7 +6321,7 @@
                 },
                 get: (elm) => {
                     const sugarElm = SugarElement.fromDom(elm);
-                    const value = get$9(sugarElm, internalStyleName) || get$9(sugarElm, 'style');
+                    const value = get$a(sugarElm, internalStyleName) || get$a(sugarElm, 'style');
                     return styles.serialize(styles.parse(value), name(sugarElm));
                 }
             }
@@ -6133,7 +6349,16 @@
         const boxModel = true;
         const styleSheetLoader = instance.forElement(SugarElement.fromDom(doc), {
             contentCssCors: settings.contentCssCors,
-            referrerPolicy: settings.referrerPolicy
+            referrerPolicy: settings.referrerPolicy,
+            crossOrigin: (url) => {
+                const crossOrigin = settings.crossOrigin;
+                if (isFunction(crossOrigin)) {
+                    return crossOrigin(url, 'stylesheet');
+                }
+                else {
+                    return undefined;
+                }
+            }
         });
         const boundEvents = [];
         const schema = settings.schema ? settings.schema : Schema({});
@@ -6155,7 +6380,7 @@
                 return has$2(blockElementsMap, node);
             }
             else {
-                return isElement$6(node) && (has$2(blockElementsMap, node.nodeName) || isTransparentBlock(schema, node));
+                return isElement$7(node) && (has$2(blockElementsMap, node.nodeName) || isTransparentBlock(schema, node));
             }
         };
         const get = (elm) => elm && doc && isString(elm)
@@ -6168,13 +6393,13 @@
         const getAttrib = (elm, name, defaultVal = '') => {
             let value;
             const $elm = _get(elm);
-            if (isNonNullable($elm) && isElement$7($elm)) {
+            if (isNonNullable($elm) && isElement$8($elm)) {
                 const hook = attrHooks[name];
                 if (hook && hook.get) {
                     value = hook.get($elm.dom, name);
                 }
                 else {
-                    value = get$9($elm, name);
+                    value = get$a($elm, name);
                 }
             }
             return isNonNullable(value) ? value : defaultVal;
@@ -6185,10 +6410,10 @@
         };
         const setAttrib = (elm, name, value) => {
             run(elm, (e) => {
-                if (isElement$6(e)) {
+                if (isElement$7(e)) {
                     const $elm = SugarElement.fromDom(e);
                     const val = value === '' ? null : value;
-                    const originalValue = get$9($elm, name);
+                    const originalValue = get$a($elm, name);
                     const hook = attrHooks[name];
                     if (hook && hook.set) {
                         hook.set($elm.dom, val, name);
@@ -6247,7 +6472,7 @@
                 return undefined;
             }
             if (computed) {
-                return get$7(SugarElement.fromDom($elm), camelCaseToHyphens(name));
+                return get$8(SugarElement.fromDom($elm), camelCaseToHyphens(name));
             }
             else {
                 // Camelcase it, if needed
@@ -6293,7 +6518,7 @@
             }
             const elms = isArray$1(elm) ? elm : [elm];
             return exists(elms, (e) => {
-                return is$1(SugarElement.fromDom(e), selector);
+                return is$2(SugarElement.fromDom(e), selector);
             });
         };
         const getParents = (elm, selector, root, collect) => {
@@ -6305,7 +6530,7 @@
             // Wrap node name as func
             if (isString(selector)) {
                 if (selector === '*') {
-                    selector = isElement$6;
+                    selector = isElement$7;
                 }
                 else {
                     const selectorVal = selector;
@@ -6355,12 +6580,11 @@
         const getPrev = (node, selector) => _findSib(node, selector, 'previousSibling');
         const isParentNode = (node) => isFunction(node.querySelectorAll);
         const select = (selector, scope) => {
-            var _a, _b;
-            const elm = (_b = (_a = get(scope)) !== null && _a !== void 0 ? _a : settings.root_element) !== null && _b !== void 0 ? _b : doc;
+            const elm = get(scope) ?? settings.root_element ?? doc;
             return isParentNode(elm) ? from(elm.querySelectorAll(selector)) : [];
         };
         const run = function (elm, func, scope) {
-            const context = scope !== null && scope !== void 0 ? scope : this;
+            const context = scope ?? this;
             if (isArray$1(elm)) {
                 const result = [];
                 each$a(elm, (e, i) => {
@@ -6386,7 +6610,7 @@
         const setHTML = (elm, html) => {
             run(elm, (e) => {
                 const $elm = SugarElement.fromDom(e);
-                set$3($elm, html);
+                set$4($elm, html);
             });
         };
         const add = (parentElm, name, attrs, html, create) => run(parentElm, (parentElm) => {
@@ -6414,7 +6638,7 @@
                     outHtml += ' ' + key + '="' + encode(attrs[key]) + '"';
                 }
             }
-            if (isEmpty$3(html) && has$2(schema.getVoidElements(), name)) {
+            if (isEmpty$5(html) && has$2(schema.getVoidElements(), name)) {
                 return outHtml + ' />';
             }
             else {
@@ -6443,12 +6667,12 @@
                 const $node = SugarElement.fromDom(n);
                 if (keepChildren) {
                     // Unwrap but don't keep any empty text nodes
-                    each$e(children$1($node), (child) => {
+                    each$e(children$2($node), (child) => {
                         if (isText$c(child) && child.dom.length === 0) {
                             remove$8(child);
                         }
                         else {
-                            before$3($node, child);
+                            before$4($node, child);
                         }
                     });
                 }
@@ -6505,7 +6729,7 @@
         };
         const toggleClass = (elm, cls, state) => {
             run(elm, (e) => {
-                if (isElement$6(e)) {
+                if (isElement$7(e)) {
                     const $elm = SugarElement.fromDom(e);
                     // TINY-4520: DomQuery used to handle specifying multiple classes and the
                     // formatter relies on it due to the changes made for TINY-7227
@@ -6539,17 +6763,17 @@
             run(elm, (e) => remove$7(SugarElement.fromDom(e), 'display'));
         };
         const hide = (elm) => {
-            run(elm, (e) => set$2(SugarElement.fromDom(e), 'display', 'none'));
+            run(elm, (e) => set$3(SugarElement.fromDom(e), 'display', 'none'));
         };
         const isHidden = (elm) => {
             const $elm = _get(elm);
-            return isNonNullable($elm) && is$3(getRaw$1($elm, 'display'), 'none');
+            return isNonNullable($elm) && is$4(getRaw$1($elm, 'display'), 'none');
         };
         const uniqueId = (prefix) => (!prefix ? 'mce_' : prefix) + (counter++);
         const getOuterHTML = (elm) => {
             const $elm = _get(elm);
             if (isNonNullable($elm)) {
-                return isElement$6($elm.dom) ? $elm.dom.outerHTML : getOuter($elm);
+                return isElement$7($elm.dom) ? $elm.dom.outerHTML : getOuter($elm);
             }
             else {
                 return '';
@@ -6557,7 +6781,7 @@
         };
         const setOuterHTML = (elm, html) => {
             run(elm, ($elm) => {
-                if (isElement$6($elm)) {
+                if (isElement$7($elm)) {
                     $elm.outerHTML = html;
                 }
             });
@@ -6565,8 +6789,8 @@
         const insertAfter = (node, reference) => {
             const referenceNode = get(reference);
             return run(node, (node) => {
-                const parent = referenceNode === null || referenceNode === void 0 ? void 0 : referenceNode.parentNode;
-                const nextSibling = referenceNode === null || referenceNode === void 0 ? void 0 : referenceNode.nextSibling;
+                const parent = referenceNode?.parentNode;
+                const nextSibling = referenceNode?.nextSibling;
                 if (parent) {
                     if (nextSibling) {
                         parent.insertBefore(node, nextSibling);
@@ -6579,14 +6803,13 @@
             });
         };
         const replace = (newElm, oldElm, keepChildren) => run(oldElm, (elm) => {
-            var _a;
             const replacee = isArray$1(oldElm) ? newElm.cloneNode(true) : newElm;
             if (keepChildren) {
                 each$a(grep(elm.childNodes), (node) => {
                     replacee.appendChild(node);
                 });
             }
-            (_a = elm.parentNode) === null || _a === void 0 ? void 0 : _a.replaceChild(replacee, elm);
+            elm.parentNode?.replaceChild(replacee, elm);
             return elm;
         });
         const rename = (elm, name) => {
@@ -6740,7 +6963,7 @@
         };
         const isEditable = (node) => {
             if (isNonNullable(node)) {
-                const scope = isElement$6(node) ? node : node.parentElement;
+                const scope = isElement$7(node) ? node : node.parentElement;
                 return isNonNullable(scope) && isHTMLElement(scope) && isEditable$2(SugarElement.fromDom(scope));
             }
             else {
@@ -6769,6 +6992,7 @@
             ', startOffset: ' + r.startOffset +
             ', endContainer: ' + r.endContainer.nodeName +
             ', endOffset: ' + r.endOffset);
+        // eslint-disable-next-line consistent-this
         const self = {
             doc,
             settings,
@@ -6931,7 +7155,7 @@
              * @return {String} String with new HTML element, for example: <a href="#">test</a>.
              * @example
              * // Creates a html chunk and inserts it at the current selection/caret location
-             * tinymce.activeEditor.selection.setContent(tinymce.activeEditor.dom.createHTML('a', { href: 'test.html' }, 'some line'));
+             * tinymce.activeEditor.insertContent(tinymce.activeEditor.dom.createHTML('a', { href: 'test.html' }, 'some line'));
              */
             createHTML,
             /**
@@ -7443,22 +7667,27 @@
      *   alert('All scripts are now loaded.');
      * });
      */
-    const DOM$b = DOMUtils.DOM;
+    const DOM$e = DOMUtils.DOM;
     const QUEUED = 0;
     const LOADING = 1;
     const LOADED = 2;
     const FAILED = 3;
     class ScriptLoader {
+        static ScriptLoader = new ScriptLoader();
+        settings;
+        states = {};
+        queue = [];
+        scriptLoadedCallbacks = {};
+        queueLoadedCallbacks = [];
+        loading = false;
         constructor(settings = {}) {
-            this.states = {};
-            this.queue = [];
-            this.scriptLoadedCallbacks = {};
-            this.queueLoadedCallbacks = [];
-            this.loading = false;
             this.settings = settings;
         }
         _setReferrerPolicy(referrerPolicy) {
             this.settings.referrerPolicy = referrerPolicy;
+        }
+        _setCrossOrigin(crossOrigin) {
+            this.settings.crossOrigin = crossOrigin;
         }
         /**
          * Loads a specific script directly without adding it to the load queue.
@@ -7469,7 +7698,8 @@
          */
         loadScript(url) {
             return new Promise((resolve, reject) => {
-                const dom = DOM$b;
+                const dom = DOM$e;
+                const doc = document;
                 let elm;
                 const cleanup = () => {
                     dom.remove(id);
@@ -7491,7 +7721,7 @@
                 };
                 const id = dom.uniqueId();
                 // Create new script element
-                elm = document.createElement('script');
+                elm = doc.createElement('script');
                 elm.id = id;
                 elm.type = 'text/javascript';
                 elm.src = Tools._addCacheSuffix(url);
@@ -7499,11 +7729,18 @@
                     // Note: Don't use elm.referrerPolicy = ... here as it doesn't work on Safari
                     dom.setAttrib(elm, 'referrerpolicy', this.settings.referrerPolicy);
                 }
+                const crossOrigin = this.settings.crossOrigin;
+                if (isFunction(crossOrigin)) {
+                    const resultCrossOrigin = crossOrigin(url);
+                    if (resultCrossOrigin !== undefined) {
+                        dom.setAttrib(elm, 'crossorigin', resultCrossOrigin);
+                    }
+                }
                 elm.onload = done;
                 // Add onerror event will get fired on some browsers but not all of them
                 elm.onerror = error;
                 // Add script to document
-                (document.getElementsByTagName('head')[0] || document.body).appendChild(elm);
+                (doc.head || doc.body).appendChild(elm);
             });
         }
         /**
@@ -7582,7 +7819,7 @@
             const self = this;
             const execCallbacks = (name, url) => {
                 // Execute URL callback functions
-                get$a(self.scriptLoadedCallbacks, url).each((callbacks) => {
+                get$b(self.scriptLoadedCallbacks, url).each((callbacks) => {
                     each$e(callbacks, (callback) => callback[name](url));
                 });
                 delete self.scriptLoadedCallbacks[url];
@@ -7651,8 +7888,28 @@
                 return processQueue(uniqueScripts);
             }
         }
+        /**
+         * Returns the attributes that should be added to a script tag when loading the specified URL.
+         *
+         * @method getScriptAttributes
+         * @param {String} url Url to get attributes for.
+         * @return {Object} Object with attributes to add to the script tag.
+         */
+        getScriptAttributes(url) {
+            const attrs = {};
+            if (this.settings.referrerPolicy) {
+                attrs.referrerpolicy = this.settings.referrerPolicy;
+            }
+            const crossOrigin = this.settings.crossOrigin;
+            if (isFunction(crossOrigin)) {
+                const resultCrossOrigin = crossOrigin(url);
+                if (isString(resultCrossOrigin)) {
+                    attrs.crossorigin = resultCrossOrigin;
+                }
+            }
+            return attrs;
+        }
     }
-    ScriptLoader.ScriptLoader = new ScriptLoader();
 
     const isDuplicated = (items, item) => {
         const firstIndex = items.indexOf(item);
@@ -7662,7 +7919,7 @@
     const isTokenised = (str) => isArray$1(str) && str.length > 1;
     const data = {};
     const currentCode = Cell('en');
-    const getLanguageData = () => get$a(data, currentCode.get());
+    const getLanguageData = () => get$b(data, currentCode.get());
     const getData$1 = () => map$2(data, (value) => ({ ...value }));
     /**
      * Sets the current language code.
@@ -7742,25 +7999,26 @@
             const textStr = toString(text);
             return has$2(langData, textStr)
                 ? toString(langData[textStr])
-                : get$a(langData, textStr.toLowerCase()).map(toString).getOr(textStr);
+                : get$b(langData, textStr.toLowerCase()).map(toString).getOr(textStr);
         };
         const removeContext = (str) => str.replace(/{context:\w+}$/, '');
+        const replaceWithEllipsisChar = (text) => text.replaceAll('...', ellipsis);
         // empty strings
         if (isEmpty(text)) {
             return '';
         }
         // Raw, already translated
         if (isRaw(text)) {
-            return toString(text.raw);
+            return replaceWithEllipsisChar(toString(text.raw));
         }
         // Tokenised {translations}
         if (isTokenised(text)) {
             const values = text.slice(1);
             const substitued = getLangData(text[0]).replace(/\{([0-9]+)\}/g, ($1, $2) => has$2(values, $2) ? toString(values[$2]) : $1);
-            return removeContext(substitued);
+            return replaceWithEllipsisChar(removeContext(substitued));
         }
         // straight forward translation mapping
-        return removeContext(getLangData(text));
+        return replaceWithEllipsisChar(removeContext(getLangData(text)));
     };
     /**
      * Returns true/false if the currently active language pack is rtl or not.
@@ -7769,7 +8027,7 @@
      * @return {Boolean} True if the current language pack is rtl.
      */
     const isRtl$1 = () => getLanguageData()
-        .bind((items) => get$a(items, '_dir'))
+        .bind((items) => get$b(items, '_dir'))
         .exists((dir) => dir === 'rtl');
     /**
      * Returns true/false if specified language pack exists.
@@ -7969,7 +8227,7 @@
         const root = SugarElement.fromDom(editor.getBody());
         const selector = annotationName.fold(() => '.' + annotation(), (an) => `[${dataAnnotation()}="${an}"]`);
         const newStart = child$1(start, rng.startOffset).getOr(start);
-        const closest = closest$3(newStart, selector, isRoot$1(root));
+        const closest = closest$4(newStart, selector, isRoot$1(root));
         return closest.bind((c) => getOpt(c, `${dataAnnotationId()}`).bind((uid) => getOpt(c, `${dataAnnotation()}`).map((name) => {
             const elements = findMarkers(editor, uid);
             return {
@@ -7979,7 +8237,7 @@
             };
         })));
     };
-    const isAnnotation = (elem) => isElement$7(elem) && has(elem, annotation());
+    const isAnnotation = (elem) => isElement$8(elem) && has(elem, annotation());
     const isBogusElement = (elem, root) => has$1(elem, 'data-mce-bogus') || ancestor$1(elem, '[data-mce-bogus="all"]', isRoot$1(root));
     const findMarkers = (editor, uid) => {
         const body = SugarElement.fromDom(editor.getBody());
@@ -7992,19 +8250,19 @@
         const directory = {};
         each$e(markers, (m) => {
             if (!isBogusElement(m, body)) {
-                const uid = get$9(m, dataAnnotationId());
-                const nodesAlready = get$a(directory, uid).getOr([]);
+                const uid = get$a(m, dataAnnotationId());
+                const nodesAlready = get$b(directory, uid).getOr([]);
                 directory[uid] = nodesAlready.concat([m]);
             }
         });
         return directory;
     };
 
-    const setup$y = (editor, registry) => {
+    const setup$E = (editor, registry) => {
         const changeCallbacks = Cell({});
         const initData = () => ({
             listeners: [],
-            previous: value$2()
+            previous: value$1()
         });
         const withCallbacks = (name, f) => {
             updateCallbacks(name, (data) => {
@@ -8014,7 +8272,7 @@
         };
         const updateCallbacks = (name, f) => {
             const callbackMap = changeCallbacks.get();
-            const data = get$a(callbackMap, name).getOrThunk(initData);
+            const data = get$b(callbackMap, name).getOrThunk(initData);
             const outputData = f(data);
             callbackMap[name] = outputData;
             changeCallbacks.set(callbackMap);
@@ -8035,7 +8293,7 @@
         const toggleActiveAttr = (uid, state) => {
             each$e(findMarkers(editor, uid), (elem) => {
                 if (state) {
-                    set$4(elem, dataAnnotationActive(), 'true');
+                    set$5(elem, dataAnnotationActive(), 'true');
                 }
                 else {
                     remove$9(elem, dataAnnotationActive());
@@ -8057,7 +8315,7 @@
                         });
                     }, ({ uid, name, elements }) => {
                         // Changed from a different annotation (or nothing)
-                        if (!is$3(prev, uid)) {
+                        if (!is$4(prev, uid)) {
                             prev.each((uid) => toggleActiveAttr(uid, false));
                             fireCallbacks(name, uid, elements);
                             data.previous.set(uid);
@@ -8088,18 +8346,17 @@
         };
     };
 
-    const setup$x = (editor, registry) => {
+    const setup$D = (editor, registry) => {
         const dataAnnotation$1 = dataAnnotation();
         const identifyParserNode = (node) => Optional.from(node.attr(dataAnnotation$1)).bind(registry.lookup);
         const removeDirectAnnotation = (node) => {
-            var _a, _b;
             node.attr(dataAnnotationId(), null);
             node.attr(dataAnnotation(), null);
             node.attr(dataAnnotationActive(), null);
             const customAttrNames = Optional.from(node.attr(dataAnnotationAttributes())).map((names) => names.split(',')).getOr([]);
             const customClasses = Optional.from(node.attr(dataAnnotationClasses())).map((names) => names.split(',')).getOr([]);
             each$e(customAttrNames, (name) => node.attr(name, null));
-            const classList = (_b = (_a = node.attr('class')) === null || _a === void 0 ? void 0 : _a.split(' ')) !== null && _b !== void 0 ? _b : [];
+            const classList = node.attr('class')?.split(' ') ?? [];
             const newClassList = difference(classList, [annotation()].concat(customClasses));
             node.attr('class', newClassList.length > 0 ? newClassList.join(' ') : null);
             node.attr(dataAnnotationClasses(), null);
@@ -8130,7 +8387,7 @@
                 settings
             };
         };
-        const lookup = (name) => get$a(annotations, name).map((a) => a.settings);
+        const lookup = (name) => get$b(annotations, name).map((a) => a.settings);
         const getNames = () => keys(annotations);
         return {
             register,
@@ -8180,7 +8437,7 @@
      * @param {Function} isBoundary Optional function to determine if the seeker should continue to walk past the node provided. The default is to search until a block or <code>br</code> element is found.
      */
     const TextSeeker = (dom, isBoundary) => {
-        const isBlockBoundary = isBoundary ? isBoundary : (node) => dom.isBlock(node) || isBr$6(node) || isContentEditableFalse$a(node);
+        const isBlockBoundary = isBoundary ? isBoundary : (node) => dom.isBlock(node) || isBr$7(node) || isContentEditableFalse$a(node);
         const walk = (node, offset, walker, process) => {
             if (isText$b(node)) {
                 const newOffset = process(node, offset, node.data);
@@ -8201,7 +8458,7 @@
          * @return {Object} An object containing the matched text node and offset. If no match is found, null will be returned.
          */
         const backwards = (node, offset, process, root) => {
-            const walker = TextWalker(node, root !== null && root !== void 0 ? root : dom.getRoot(), isBlockBoundary);
+            const walker = TextWalker(node, root ?? dom.getRoot(), isBlockBoundary);
             return walk(node, offset, () => walker.prev().map((prev) => ({ container: prev, offset: prev.length })), process).getOrNull();
         };
         /**
@@ -8215,7 +8472,7 @@
          * @return {Object} An object containing the matched text node and offset. If no match is found, null will be returned.
          */
         const forwards = (node, offset, process, root) => {
-            const walker = TextWalker(node, root !== null && root !== void 0 ? root : dom.getRoot(), isBlockBoundary);
+            const walker = TextWalker(node, root ?? dom.getRoot(), isBlockBoundary);
             return walk(node, offset, () => walker.next().map((next) => ({ container: next, offset: 0 })), process).getOrNull();
         };
         return {
@@ -8243,10 +8500,14 @@
     };
     // WARNING: don't add anything to this file, the intention is to move these checks into the Schema
     const isTable$1 = (node) => name(node) === 'table';
-    const isBr$5 = (node) => isElement$7(node) && name(node) === 'br';
-    const isTextBlock$2 = lazyLookup(textBlocks);
-    const isList = lazyLookup(lists);
-    const isListItem$1 = lazyLookup(listItems$1);
+    const isBr$6 = (node) => isElement$8(node) && name(node) === 'br';
+    const isScript = (node) => isElement$8(node) && name(node) === 'script';
+    const isStyle = (node) => isElement$8(node) && name(node) === 'style';
+    const isIframe = (node) => isElement$8(node) && name(node) === 'iframe';
+    const isNoscript = (node) => isElement$8(node) && name(node) === 'noscript';
+    const isTextBlock$3 = lazyLookup(textBlocks);
+    const isList$1 = lazyLookup(lists);
+    const isListItem$2 = lazyLookup(listItems$1);
     const isTableSection = lazyLookup(tableSections);
     const isTableCell$2 = lazyLookup(tableCells);
     const isWsPreserveElement = lazyLookup(wsElements);
@@ -8262,14 +8523,14 @@
     };
     const removeTrailingBr = (elm) => {
         const allBrs = descendants(elm, 'br');
-        const brs = filter$5(getLastChildren$1(elm).slice(-1), isBr$5);
+        const brs = filter$5(getLastChildren$1(elm).slice(-1), isBr$6);
         if (allBrs.length === brs.length) {
             each$e(brs, remove$8);
         }
     };
     const createPaddingBr = () => {
         const br = SugarElement.fromTag('br');
-        set$4(br, 'data-mce-bogus', '1');
+        set$5(br, 'data-mce-bogus', '1');
         return br;
     };
     const fillWithPaddingBr = (elm) => {
@@ -8279,7 +8540,7 @@
     const trimBlockTrailingBr = (elm, schema) => {
         lastChild(elm).each((lastChild) => {
             prevSibling(lastChild).each((lastChildPrevSibling) => {
-                if (schema.isBlock(name(elm)) && isBr$5(lastChild) && schema.isBlock(name(lastChildPrevSibling))) {
+                if (schema.isBlock(name(elm)) && isBr$6(lastChild) && schema.isBlock(name(lastChildPrevSibling))) {
                     remove$8(lastChild);
                 }
             });
@@ -8309,20 +8570,19 @@
      * @private
      * @class tinymce.caret.CaretContainer
      */
-    const isElement$5 = isElement$6;
+    const isElement$6 = isElement$7;
     const isText$9 = isText$b;
     const isCaretContainerBlock$1 = (node) => {
         if (isText$9(node)) {
             node = node.parentNode;
         }
-        return isElement$5(node) && node.hasAttribute('data-mce-caret');
+        return isElement$6(node) && node.hasAttribute('data-mce-caret');
     };
     const isCaretContainerInline = (node) => isText$9(node) && isZwsp(node.data);
     const isCaretContainer$2 = (node) => isCaretContainerBlock$1(node) || isCaretContainerInline(node);
-    const hasContent = (node) => node.firstChild !== node.lastChild || !isBr$6(node.firstChild);
+    const hasContent = (node) => node.firstChild !== node.lastChild || !isBr$7(node.firstChild);
     const insertInline$1 = (node, before) => {
-        var _a;
-        const doc = (_a = node.ownerDocument) !== null && _a !== void 0 ? _a : document;
+        const doc = node.ownerDocument ?? document;
         const textNode = doc.createTextNode(ZWSP$1);
         const parentNode = node.parentNode;
         if (!before) {
@@ -8337,10 +8597,10 @@
                 }
             }
             if (node.nextSibling) {
-                parentNode === null || parentNode === void 0 ? void 0 : parentNode.insertBefore(textNode, node.nextSibling);
+                parentNode?.insertBefore(textNode, node.nextSibling);
             }
             else {
-                parentNode === null || parentNode === void 0 ? void 0 : parentNode.appendChild(textNode);
+                parentNode?.appendChild(textNode);
             }
         }
         else {
@@ -8353,7 +8613,7 @@
                     return sibling.splitText(sibling.data.length - 1);
                 }
             }
-            parentNode === null || parentNode === void 0 ? void 0 : parentNode.insertBefore(textNode, node);
+            parentNode?.insertBefore(textNode, node);
         }
         return textNode;
     };
@@ -8374,8 +8634,7 @@
         return container.data.charAt(pos.offset() - 1) === ZWSP$1 || pos.isAtEnd() && isCaretContainerInline(container.nextSibling);
     };
     const insertBlock = (blockName, node, before) => {
-        var _a;
-        const doc = (_a = node.ownerDocument) !== null && _a !== void 0 ? _a : document;
+        const doc = node.ownerDocument ?? document;
         const blockNode = doc.createElement(blockName);
         blockNode.setAttribute('data-mce-caret', before ? 'before' : 'after');
         blockNode.setAttribute('data-mce-bogus', 'all');
@@ -8383,25 +8642,24 @@
         const parentNode = node.parentNode;
         if (!before) {
             if (node.nextSibling) {
-                parentNode === null || parentNode === void 0 ? void 0 : parentNode.insertBefore(blockNode, node.nextSibling);
+                parentNode?.insertBefore(blockNode, node.nextSibling);
             }
             else {
-                parentNode === null || parentNode === void 0 ? void 0 : parentNode.appendChild(blockNode);
+                parentNode?.appendChild(blockNode);
             }
         }
         else {
-            parentNode === null || parentNode === void 0 ? void 0 : parentNode.insertBefore(blockNode, node);
+            parentNode?.insertBefore(blockNode, node);
         }
         return blockNode;
     };
     const startsWithCaretContainer$1 = (node) => isText$9(node) && node.data[0] === ZWSP$1;
     const endsWithCaretContainer$1 = (node) => isText$9(node) && node.data[node.data.length - 1] === ZWSP$1;
     const trimBogusBr = (elm) => {
-        var _a;
         const brs = elm.getElementsByTagName('br');
         const lastBr = brs[brs.length - 1];
         if (isBogus$1(lastBr)) {
-            (_a = lastBr.parentNode) === null || _a === void 0 ? void 0 : _a.removeChild(lastBr);
+            lastBr.parentNode?.removeChild(lastBr);
         }
     };
     const showCaretContainerBlock = (caretContainer) => {
@@ -8505,7 +8763,7 @@
         return null;
     };
     const getNode$1 = (container, offset) => {
-        if (isElement$6(container) && container.hasChildNodes()) {
+        if (isElement$7(container) && container.hasChildNodes()) {
             const childNodes = container.childNodes;
             const safeOffset = clamp$2(offset, 0, childNodes.length - 1);
             return childNodes[safeOffset];
@@ -8517,7 +8775,7 @@
     /** @deprecated Use getNode instead */
     const getNodeUnsafe = (container, offset) => {
         // If a negative offset is used on an element then `undefined` should be returned
-        if (offset < 0 && isElement$6(container) && container.hasChildNodes()) {
+        if (offset < 0 && isElement$7(container) && container.hasChildNodes()) {
             return undefined;
         }
         else {
@@ -8588,11 +8846,11 @@
      */
     const isContentEditableTrue$2 = isContentEditableTrue$3;
     const isContentEditableFalse$9 = isContentEditableFalse$a;
-    const isBr$4 = isBr$6;
+    const isBr$5 = isBr$7;
     const isText$8 = isText$b;
-    const isInvalidTextElement = matchNodeNames(['script', 'style', 'textarea']);
-    const isAtomicInline = matchNodeNames(['img', 'input', 'textarea', 'hr', 'iframe', 'video', 'audio', 'object', 'embed']);
-    const isTable = matchNodeNames(['table']);
+    const isInvalidTextElement = matchNodeNames$1(['script', 'style', 'textarea']);
+    const isAtomicInline = matchNodeNames$1(['img', 'input', 'textarea', 'hr', 'iframe', 'video', 'audio', 'object', 'embed']);
+    const isTable = matchNodeNames$1(['table']);
     const isCaretContainer$1 = isCaretContainer$2;
     const isCaretCandidate$3 = (node) => {
         if (isCaretContainer$1(node)) {
@@ -8601,10 +8859,10 @@
         if (isText$8(node)) {
             return !isInvalidTextElement(node.parentNode);
         }
-        return isAtomicInline(node) || isBr$4(node) || isTable(node) || isNonUiContentEditableFalse(node);
+        return isAtomicInline(node) || isBr$5(node) || isTable(node) || isNonUiContentEditableFalse(node);
     };
     // UI components on IE is marked with contenteditable=false and unselectable=true so lets not handle those as real content editables
-    const isUnselectable = (node) => isElement$6(node) && node.getAttribute('unselectable') === 'true';
+    const isUnselectable = (node) => isElement$7(node) && node.getAttribute('unselectable') === 'true';
     const isNonUiContentEditableFalse = (node) => !isUnselectable(node) && isContentEditableFalse$9(node);
     const isInEditable = (node, root) => {
         for (let tempNode = node.parentNode; tempNode && tempNode !== root; tempNode = tempNode.parentNode) {
@@ -8639,14 +8897,14 @@
      * const caretPos1 = CaretPosition(container, offset);
      * const caretPos2 = CaretPosition.fromRangeStart(someRange);
      */
-    const isElement$4 = isElement$6;
+    const isElement$5 = isElement$7;
     const isCaretCandidate$2 = isCaretCandidate$3;
-    const isBlock$2 = matchStyleValues('display', 'block table');
+    const isBlock$3 = matchStyleValues('display', 'block table');
     const isFloated = matchStyleValues('float', 'left right');
-    const isValidElementCaretCandidate = and(isElement$4, isCaretCandidate$2, not(isFloated));
+    const isValidElementCaretCandidate = and(isElement$5, isCaretCandidate$2, not(isFloated));
     const isNotPre = not(matchStyleValues('white-space', 'pre pre-line pre-wrap'));
     const isText$7 = isText$b;
-    const isBr$3 = isBr$6;
+    const isBr$4 = isBr$7;
     const nodeIndex$1 = DOMUtils.nodeIndex;
     const resolveIndex$1 = getNodeUnsafe;
     const createRange$1 = (doc) => doc ? doc.createRange() : DOMUtils.DOM.createRng();
@@ -8694,7 +8952,6 @@
     };
     const isZeroRect = (r) => r.left === 0 && r.right === 0 && r.top === 0 && r.bottom === 0;
     const getBoundingClientRect$1 = (item) => {
-        var _a;
         let clientRect;
         const clientRects = item.getClientRects();
         if (clientRects.length > 0) {
@@ -8703,11 +8960,11 @@
         else {
             clientRect = clone$1(item.getBoundingClientRect());
         }
-        if (!isRange(item) && isBr$3(item) && isZeroRect(clientRect)) {
+        if (!isRange(item) && isBr$4(item) && isZeroRect(clientRect)) {
             return getBrClientRect(item);
         }
         if (isZeroRect(clientRect) && isRange(item)) {
-            return (_a = getBoundingClientRectWebKitText(item)) !== null && _a !== void 0 ? _a : clientRect;
+            return getBoundingClientRectWebKitText(item) ?? clientRect;
         }
         return clientRect;
     };
@@ -8768,13 +9025,13 @@
             addCharacterOffset(container, offset);
             return clientRects;
         }
-        if (isElement$4(container)) {
+        if (isElement$5(container)) {
             if (caretPosition.isAtEnd()) {
                 const node = resolveIndex$1(container, offset);
                 if (isText$7(node)) {
                     addCharacterOffset(node, node.data.length);
                 }
-                if (isValidElementCaretCandidate(node) && !isBr$3(node)) {
+                if (isValidElementCaretCandidate(node) && !isBr$4(node)) {
                     addUniqueAndValidRect(collapseAndInflateWidth(getBoundingClientRect$1(node), false));
                 }
             }
@@ -8788,8 +9045,8 @@
                     return clientRects;
                 }
                 const beforeNode = resolveIndex$1(caretPosition.container(), caretPosition.offset() - 1);
-                if (isValidElementCaretCandidate(beforeNode) && !isBr$3(beforeNode)) {
-                    if (isBlock$2(beforeNode) || isBlock$2(node) || !isValidElementCaretCandidate(node)) {
+                if (isValidElementCaretCandidate(beforeNode) && !isBr$4(beforeNode)) {
+                    if (isBlock$3(beforeNode) || isBlock$3(node) || !isValidElementCaretCandidate(node)) {
                         addUniqueAndValidRect(collapseAndInflateWidth(getBoundingClientRect$1(beforeNode), false));
                     }
                 }
@@ -9039,7 +9296,7 @@
             }
             return result;
         }, 0);
-        nodes = filter$3(nodes, matchNodeNames([node.nodeName]));
+        nodes = filter$3(nodes, matchNodeNames$1([node.nodeName]));
         index = findIndex$1(nodes, equal(node), node);
         return index - numTextFragments;
     };
@@ -9050,9 +9307,6 @@
     const parentsUntil$1 = (root, node, predicate) => {
         const parents = [];
         for (let tempNode = node.parentNode; tempNode && tempNode !== root; tempNode = tempNode.parentNode) {
-            if (predicate && predicate(tempNode)) {
-                break;
-            }
             parents.push(tempNode);
         }
         return parents;
@@ -9089,7 +9343,7 @@
         nodes = filter$3(nodes, (node, index) => {
             return !isText$6(node) || !isText$6(nodes[index - 1]);
         });
-        nodes = filter$3(nodes, matchNodeNames([name]));
+        nodes = filter$3(nodes, matchNodeNames$1([name]));
         return nodes[index];
     };
     const findTextPosition = (container, offset) => {
@@ -9211,7 +9465,7 @@
         let container = start ? rng.startContainer : rng.endContainer;
         let offset = start ? rng.startOffset : rng.endOffset;
         // normalize Table Cell selection
-        if (isElement$6(container) && container.nodeName === 'TR') {
+        if (isElement$7(container) && container.nodeName === 'TR') {
             const childNodes = container.childNodes;
             container = childNodes[Math.min(start ? offset : offset - 1, childNodes.length - 1)];
             if (container) {
@@ -9231,7 +9485,7 @@
         return rng;
     };
     const findSibling = (node, offset) => {
-        if (isElement$6(node)) {
+        if (isElement$7(node)) {
             node = getNode$1(node, offset);
             if (isContentEditableFalse$8(node)) {
                 return node;
@@ -9310,7 +9564,7 @@
         selection.moveToBookmark({ id, keep: true, forward });
         return { id, forward };
     };
-    const getBookmark$3 = (selection, type, normalized = false) => {
+    const getBookmark$2 = (selection, type, normalized = false) => {
         if (type === 2) {
             return getOffsetBookmark(trim$2, normalized, selection);
         }
@@ -9326,11 +9580,264 @@
     };
     const getUndoBookmark = curry(getOffsetBookmark, identity, true);
 
+    /**
+     * Checks if the direction is forwards.
+     */
+    const isForwards = (direction) => direction === 1 /* HDirection.Forwards */;
+    /**
+     * Checks if the direction is backwards.
+     */
+    const isBackwards = (direction) => direction === -1 /* HDirection.Backwards */;
+
+    var SimpleResultType;
+    (function (SimpleResultType) {
+        SimpleResultType[SimpleResultType["Error"] = 0] = "Error";
+        SimpleResultType[SimpleResultType["Value"] = 1] = "Value";
+    })(SimpleResultType || (SimpleResultType = {}));
+    const fold$1 = (res, onError, onValue) => res.stype === SimpleResultType.Error ? onError(res.serror) : onValue(res.svalue);
+    const partition = (results) => {
+        const values = [];
+        const errors = [];
+        each$e(results, (obj) => {
+            fold$1(obj, (err) => errors.push(err), (val) => values.push(val));
+        });
+        return { values, errors };
+    };
+    const mapError = (res, f) => {
+        if (res.stype === SimpleResultType.Error) {
+            return { stype: SimpleResultType.Error, serror: f(res.serror) };
+        }
+        else {
+            return res;
+        }
+    };
+    const map = (res, f) => {
+        if (res.stype === SimpleResultType.Value) {
+            return { stype: SimpleResultType.Value, svalue: f(res.svalue) };
+        }
+        else {
+            return res;
+        }
+    };
+    const bind = (res, f) => {
+        if (res.stype === SimpleResultType.Value) {
+            return f(res.svalue);
+        }
+        else {
+            return res;
+        }
+    };
+    const bindError = (res, f) => {
+        if (res.stype === SimpleResultType.Error) {
+            return f(res.serror);
+        }
+        else {
+            return res;
+        }
+    };
+    const svalue = (v) => ({ stype: SimpleResultType.Value, svalue: v });
+    const serror = (e) => ({ stype: SimpleResultType.Error, serror: e });
+    const toResult = (res) => fold$1(res, Result.error, Result.value);
+    const fromResult = (res) => res.fold(serror, svalue);
+    const SimpleResult = {
+        fromResult,
+        toResult,
+        svalue,
+        partition,
+        serror,
+        bind,
+        bindError,
+        map,
+        mapError,
+        fold: fold$1
+    };
+
+    const formatObj = (input) => {
+        return isObject(input) && keys(input).length > 100 ? ' removed due to size' : JSON.stringify(input, null, 2);
+    };
+    const formatErrors = (errors) => {
+        const es = errors.length > 10 ? errors.slice(0, 10).concat([
+            {
+                path: [],
+                getErrorInfo: constant('... (only showing first ten failures)')
+            }
+        ]) : errors;
+        // TODO: Work out a better split between PrettyPrinter and SchemaError
+        return map$3(es, (e) => {
+            return 'Failed path: (' + e.path.join(' > ') + ')\n' + e.getErrorInfo();
+        });
+    };
+
+    const nu = (path, getErrorInfo) => {
+        return SimpleResult.serror([{
+                path,
+                // This is lazy so that it isn't calculated unnecessarily
+                getErrorInfo
+            }]);
+    };
+    const missingRequired = (path, key, obj) => nu(path, () => 'Could not find valid *required* value for "' + key + '" in ' + formatObj(obj));
+    const custom = (path, err) => nu(path, constant(err));
+
+    const value = (validator) => {
+        const extract = (path, val) => {
+            return SimpleResult.bindError(validator(val), (err) => custom(path, err));
+        };
+        const toString = constant('val');
+        return {
+            extract,
+            toString
+        };
+    };
+    const anyValue$1 = value(SimpleResult.svalue);
+
+    const anyValue = constant(anyValue$1);
+    const typedValue = (validator, expectedType) => value((a) => {
+        const actualType = typeof a;
+        return validator(a) ? SimpleResult.svalue(a) : SimpleResult.serror(`Expected type: ${expectedType} but got: ${actualType}`);
+    });
+    const number = typedValue(isNumber, 'number');
+    const string = typedValue(isString, 'string');
+    const functionProcessor = typedValue(isFunction, 'function');
+
+    const required$1 = () => ({ tag: "required" /* FieldPresenceTag.Required */, process: {} });
+    const defaultedThunk = (fallbackThunk) => ({ tag: "defaultedThunk" /* FieldPresenceTag.DefaultedThunk */, process: fallbackThunk });
+    const defaulted$1 = (fallback) => defaultedThunk(constant(fallback));
+    const asOption = () => ({ tag: "option" /* FieldPresenceTag.Option */, process: {} });
+
+    const field$1 = (key, newKey, presence, prop) => ({ tag: "field" /* FieldTag.Field */, key, newKey, presence, prop });
+    const fold = (value, ifField, ifCustom) => {
+        switch (value.tag) {
+            case "field" /* FieldTag.Field */:
+                return ifField(value.key, value.newKey, value.presence, value.prop);
+            case "custom" /* FieldTag.CustomField */:
+                return ifCustom(value.newKey, value.instantiator);
+        }
+    };
+
+    const mergeValues = (values, base) => {
+        return SimpleResult.svalue(deepMerge(base, merge$1.apply(undefined, values)));
+    };
+    const mergeErrors = (errors) => compose(SimpleResult.serror, flatten$1)(errors);
+    const consolidateObj = (objects, base) => {
+        const partition = SimpleResult.partition(objects);
+        return partition.errors.length > 0 ? mergeErrors(partition.errors) : mergeValues(partition.values, base);
+    };
+    const consolidateArr = (objects) => {
+        const partitions = SimpleResult.partition(objects);
+        return partitions.errors.length > 0 ? mergeErrors(partitions.errors) : SimpleResult.svalue(partitions.values);
+    };
+    const ResultCombine = {
+        consolidateObj,
+        consolidateArr
+    };
+
+    const requiredAccess = (path, obj, key, bundle) => 
+    // In required mode, if it is undefined, it is an error.
+    get$b(obj, key).fold(() => missingRequired(path, key, obj), bundle);
+    const fallbackAccess = (obj, key, fallback, bundle) => {
+        const v = get$b(obj, key).getOrThunk(() => fallback(obj));
+        return bundle(v);
+    };
+    const optionAccess = (obj, key, bundle) => bundle(get$b(obj, key));
+    const optionDefaultedAccess = (obj, key, fallback, bundle) => {
+        const opt = get$b(obj, key).map((val) => val === true ? fallback(obj) : val);
+        return bundle(opt);
+    };
+    const extractField = (field, path, obj, key, prop) => {
+        const bundle = (av) => prop.extract(path.concat([key]), av);
+        const bundleAsOption = (optValue) => optValue.fold(() => SimpleResult.svalue(Optional.none()), (ov) => {
+            const result = prop.extract(path.concat([key]), ov);
+            return SimpleResult.map(result, Optional.some);
+        });
+        switch (field.tag) {
+            case "required" /* FieldPresenceTag.Required */:
+                return requiredAccess(path, obj, key, bundle);
+            case "defaultedThunk" /* FieldPresenceTag.DefaultedThunk */:
+                return fallbackAccess(obj, key, field.process, bundle);
+            case "option" /* FieldPresenceTag.Option */:
+                return optionAccess(obj, key, bundleAsOption);
+            case "defaultedOptionThunk" /* FieldPresenceTag.DefaultedOptionThunk */:
+                return optionDefaultedAccess(obj, key, field.process, bundleAsOption);
+            case "mergeWithThunk" /* FieldPresenceTag.MergeWithThunk */: {
+                return fallbackAccess(obj, key, constant({}), (v) => {
+                    const result = deepMerge(field.process(obj), v);
+                    return bundle(result);
+                });
+            }
+        }
+    };
+    const extractFields = (path, obj, fields) => {
+        const success = {};
+        const errors = [];
+        // PERFORMANCE: We use a for loop here instead of Arr.each as this is a hot code path
+        for (const field of fields) {
+            fold(field, (key, newKey, presence, prop) => {
+                const result = extractField(presence, path, obj, key, prop);
+                SimpleResult.fold(result, (err) => {
+                    errors.push(...err);
+                }, (res) => {
+                    success[newKey] = res;
+                });
+            }, (newKey, instantiator) => {
+                success[newKey] = instantiator(obj);
+            });
+        }
+        return errors.length > 0 ? SimpleResult.serror(errors) : SimpleResult.svalue(success);
+    };
+    const objOf = (values) => {
+        const extract = (path, o) => extractFields(path, o, values);
+        const toString = () => {
+            const fieldStrings = map$3(values, (value) => fold(value, (key, _okey, _presence, prop) => key + ' -> ' + prop.toString(), (newKey, _instantiator) => 'state(' + newKey + ')'));
+            return 'obj{\n' + fieldStrings.join('\n') + '}';
+        };
+        return {
+            extract,
+            toString
+        };
+    };
+    const arrOf = (prop) => {
+        const extract = (path, array) => {
+            const results = map$3(array, (a, i) => prop.extract(path.concat(['[' + i + ']']), a));
+            return ResultCombine.consolidateArr(results);
+        };
+        const toString = () => 'array(' + prop.toString() + ')';
+        return {
+            extract,
+            toString
+        };
+    };
+    const arrOfObj = compose(arrOf, objOf);
+
+    const valueOf = (validator) => value((v) => validator(v).fold(SimpleResult.serror, SimpleResult.svalue));
+    const extractValue = (label, prop, obj) => {
+        const res = prop.extract([label], obj);
+        return SimpleResult.mapError(res, (errs) => ({ input: obj, errors: errs }));
+    };
+    const asRaw = (label, prop, obj) => SimpleResult.toResult(extractValue(label, prop, obj));
+    const formatError = (errInfo) => {
+        return 'Errors: \n' + formatErrors(errInfo.errors).join('\n') +
+            '\n\nInput object: ' + formatObj(errInfo.input);
+    };
+
+    const field = field$1;
+    const required = (key) => field(key, key, required$1(), anyValue());
+    const requiredOf = (key, schema) => field(key, key, required$1(), schema);
+    const requiredString = (key) => requiredOf(key, string);
+    const requiredFunction = (key) => requiredOf(key, functionProcessor);
+    const requiredArrayOf = (key, schema) => field(key, key, required$1(), arrOf(schema));
+    const option$1 = (key) => field(key, key, asOption(), anyValue());
+    const optionOf = (key, schema) => field(key, key, asOption(), schema);
+    const optionString = (key) => optionOf(key, string);
+    const optionFunction = (key) => optionOf(key, functionProcessor);
+    const defaulted = (key, fallback) => field(key, key, defaulted$1(fallback), anyValue());
+    const defaultedOf = (key, fallback, schema) => field(key, key, defaulted$1(fallback), schema);
+    const defaultedNumber = (key, fallback) => defaultedOf(key, fallback, number);
+    const defaultedArrayOf = (key, fallback, schema) => defaultedOf(key, fallback, arrOf(schema));
+
     const isInlinePattern = (pattern) => pattern.type === 'inline-command' || pattern.type === 'inline-format';
     const isBlockPattern = (pattern) => pattern.type === 'block-command' || pattern.type === 'block-format';
     const hasBlockTrigger = (pattern, trigger) => (pattern.type === 'block-command' || pattern.type === 'block-format') && pattern.trigger === trigger;
     const normalizePattern = (pattern) => {
-        var _a;
         const err = (message) => Result.error({ message, pattern });
         const formatOrCmd = (name, onFormat, onCommand) => {
             if (pattern.format !== undefined) {
@@ -9400,7 +9907,7 @@
         }
         else {
             // block pattern
-            const trigger = (_a = pattern.trigger) !== null && _a !== void 0 ? _a : 'space';
+            const trigger = pattern.trigger ?? 'space';
             if (pattern.start.length === 0) {
                 return err('Block pattern has empty `start` parameter');
             }
@@ -9503,10 +10010,11 @@
     const firePastePlainTextToggle = (editor, state) => editor.dispatch('PastePlainTextToggle', { state });
     const fireEditableRootStateChange = (editor, state) => editor.dispatch('EditableRootStateChange', { state });
     const fireDisabledStateChange = (editor, state) => editor.dispatch('DisabledStateChange', { state });
+    const fireCloseTooltips = (editor) => editor.dispatch('CloseActiveTooltips');
 
     const deviceDetection$1 = detect$1().deviceType;
     const isTouch = deviceDetection$1.isTouch();
-    const DOM$a = DOMUtils.DOM;
+    const DOM$d = DOMUtils.DOM;
     const getHash = (value) => {
         const items = value.indexOf('=') > 0 ? value.split(/[;,](?![^=;,]*(?:[;,]|$))/) : value.split(',');
         return foldl(items, (output, item) => {
@@ -9517,7 +10025,7 @@
             return output;
         }, {});
     };
-    const isRegExp = (x) => is$4(x, RegExp);
+    const isRegExp = (x) => is$5(x, RegExp);
     const option = (name) => (editor) => editor.options.get(name);
     const stringOrObjectProcessor = (value) => isString(value) || isObject(value);
     const bodyOptionProcessor = (editor, defaultValue = '') => (value) => {
@@ -9525,7 +10033,7 @@
         if (valid) {
             if (value.indexOf('=') !== -1) {
                 const bodyObj = getHash(value);
-                return { value: get$a(bodyObj, editor.id).getOr(defaultValue), valid };
+                return { value: get$b(bodyObj, editor.id).getOr(defaultValue), valid };
             }
             else {
                 return { value, valid };
@@ -9560,6 +10068,10 @@
             processor: 'string',
             default: ''
         });
+        registerOption('crossorigin', {
+            processor: 'function',
+            default: constant(undefined)
+        });
         registerOption('language_load', {
             processor: 'boolean',
             default: true
@@ -9578,7 +10090,7 @@
         });
         registerOption('document_base_url', {
             processor: 'string',
-            default: editor.documentBaseUrl
+            default: editor.editorManager.documentBaseURL
         });
         registerOption('body_id', {
             processor: bodyOptionProcessor(editor, 'tinymce'),
@@ -9748,9 +10260,12 @@
                     return { valid: false, message: 'Must be false, a string or an array of strings.' };
                 }
             },
-            default: isInline$1(editor) ? [] : ['default']
+            default: isInline$2(editor) ? [] : ['default']
         });
         registerOption('content_style', {
+            processor: 'string'
+        });
+        registerOption('content_language', {
             processor: 'string'
         });
         registerOption('content_css_cors', {
@@ -9951,7 +10466,6 @@
         registerOption('url_converter', {
             processor: 'function',
             // Note: Don't bind here, as the binding is handled via the `url_converter_scope`
-            // eslint-disable-next-line @typescript-eslint/unbound-method
             default: editor.convertURL
         });
         registerOption('url_converter_scope', {
@@ -9973,6 +10487,10 @@
             processor: 'boolean'
         });
         registerOption('allow_html_in_named_anchor', {
+            processor: 'boolean',
+            default: false
+        });
+        registerOption('allow_html_in_comments', {
             processor: 'boolean',
             default: false
         });
@@ -10174,6 +10692,10 @@
             },
             default: (_ctx) => []
         });
+        registerOption('allow_noneditable', {
+            processor: 'boolean',
+            default: true
+        });
         registerOption('noneditable_class', {
             processor: 'string',
             default: 'mceNonEditable'
@@ -10253,6 +10775,44 @@
             processor: 'boolean',
             default: true
         });
+        registerOption('user_id', {
+            processor: 'string',
+            default: 'Anonymous'
+        });
+        registerOption('content_id', {
+            processor: 'string',
+        });
+        registerOption('fetch_users', {
+            processor: (value) => {
+                if (value === undefined) {
+                    return { valid: true, value: undefined };
+                }
+                if (isFunction(value)) {
+                    return { valid: true, value };
+                }
+                return {
+                    valid: false,
+                    message: 'fetch_users must be a function that returns a Promise<ExpectedUser[]>'
+                };
+            }
+        });
+        const documentsFileTypesOptionsSchema = arrOfObj([
+            requiredString('mimeType'),
+            requiredArrayOf('extensions', valueOf((ext) => {
+                if (isString(ext)) {
+                    return Result.value(ext);
+                }
+                else {
+                    return Result.error('Extensions must be an array of strings');
+                }
+            })),
+        ]);
+        registerOption('documents_file_types', {
+            processor: (value) => asRaw('documents_file_types', documentsFileTypesOptionsSchema, value).fold((_err) => ({
+                valid: false,
+                message: 'Must be a non-empty array of objects matching the configuration schema: https://www.tiny.cloud/docs/tinymce/latest/uploadcare-documents/#documents-file-types'
+            }), (val) => ({ valid: true, value: val }))
+        });
         // These options must be registered later in the init sequence due to their default values
         editor.on('ScriptsLoaded', () => {
             registerOption('directionality', {
@@ -10262,8 +10822,26 @@
             registerOption('placeholder', {
                 processor: 'string',
                 // Fallback to the original elements placeholder if not set in the settings
-                default: DOM$a.getAttrib(editor.getElement(), 'placeholder')
+                default: DOM$d.getAttrib(editor.getElement(), 'placeholder')
             });
+        });
+        registerOption('lists_indent_on_tab', {
+            processor: 'boolean',
+            default: true
+        });
+        registerOption('list_max_depth', {
+            processor: (value) => {
+                const valid = isNumber(value);
+                if (valid) {
+                    if (value < 0) {
+                        throw new Error('list_max_depth cannot be set to lower than 0');
+                    }
+                    return { value, valid };
+                }
+                else {
+                    return { valid: false, message: 'Must be a number' };
+                }
+            },
         });
     };
     const getIframeAttrs = option('iframe_attrs');
@@ -10291,12 +10869,14 @@
     const getImagesUploadHandler = option('images_upload_handler');
     const shouldUseContentCssCors = option('content_css_cors');
     const getReferrerPolicy = option('referrer_policy');
+    const getCrossOrigin = option('crossorigin');
     const getLanguageCode = option('language');
     const getLanguageUrl = option('language_url');
     const shouldIndentUseMargin = option('indent_use_margin');
     const getIndentation = option('indentation');
     const getContentCss = option('content_css');
     const getContentStyle = option('content_style');
+    const getContentLanguage = option('content_language');
     const getFontCss = option('font_css');
     const getDirectionality = option('directionality');
     const getInlineBoundarySelector = option('inline_boundaries_selector');
@@ -10315,7 +10895,7 @@
     const canFormatEmptyLines = option('format_empty_lines');
     const getFormatNoneditableSelector = option('format_noneditable_selector');
     const getCustomUiSelector = option('custom_ui_selector');
-    const isInline$1 = option('inline');
+    const isInline$2 = option('inline');
     const hasHiddenInput = option('hidden_input');
     const shouldPatchSubmit = option('submit_patch');
     const shouldAddFormSubmitTrigger = option('add_form_submit_trigger');
@@ -10352,6 +10932,7 @@
     const shouldAllowHtmlDataUrls = option('allow_html_data_urls');
     const getTextPatterns = option('text_patterns');
     const getTextPatternsLookup = option('text_patterns_lookup');
+    const shouldAllowNonEditable = option('allow_noneditable');
     const getNonEditableClass = option('noneditable_class');
     const getEditableClass = option('editable_class');
     const getNonEditableRegExps = option('noneditable_regexp');
@@ -10373,8 +10954,12 @@
     const getLicenseKey = option('license_key');
     const getApiKey = option('api_key');
     const isDisabled$1 = option('disabled');
+    const getUserId = option('user_id');
+    const getFetchUsers = option('fetch_users');
+    const shouldIndentOnTab = option('lists_indent_on_tab');
+    const getListMaxDepth = (editor) => Optional.from(editor.options.get('list_max_depth'));
 
-    const isElement$3 = isElement$6;
+    const isElement$4 = isElement$7;
     const isText$5 = isText$b;
     const removeNode$1 = (node) => {
         const parentNode = node.parentNode;
@@ -10424,7 +11009,7 @@
     const removeElementCaretContainer = (caretContainer, pos) => pos.container() === caretContainer.parentNode ? removeElementAndReposition(caretContainer, pos) : removeUnchanged(caretContainer, pos);
     const removeAndReposition = (container, pos) => CaretPosition.isTextPosition(pos) ? removeTextCaretContainer(container, pos) : removeElementCaretContainer(container, pos);
     const remove$2 = (caretContainerNode) => {
-        if (isElement$3(caretContainerNode) && isCaretContainer$2(caretContainerNode)) {
+        if (isElement$4(caretContainerNode) && isCaretContainer$2(caretContainerNode)) {
             if (hasContent(caretContainerNode)) {
                 caretContainerNode.removeAttribute('data-mce-caret');
             }
@@ -10474,7 +11059,6 @@
         return clientRect;
     };
     const trimInlineCaretContainers = (root) => {
-        var _a, _b;
         const fakeCaretTargetNodes = descendants(SugarElement.fromDom(root), inlineFakeCaretSelector);
         for (let i = 0; i < fakeCaretTargetNodes.length; i++) {
             const node = fakeCaretTargetNodes[i].dom;
@@ -10482,7 +11066,7 @@
             if (endsWithCaretContainer$1(sibling)) {
                 const data = sibling.data;
                 if (data.length === 1) {
-                    (_a = sibling.parentNode) === null || _a === void 0 ? void 0 : _a.removeChild(sibling);
+                    sibling.parentNode?.removeChild(sibling);
                 }
                 else {
                     sibling.deleteData(data.length - 1, 1);
@@ -10492,7 +11076,7 @@
             if (startsWithCaretContainer$1(sibling)) {
                 const data = sibling.data;
                 if (data.length === 1) {
-                    (_b = sibling.parentNode) === null || _b === void 0 ? void 0 : _b.removeChild(sibling);
+                    sibling.parentNode?.removeChild(sibling);
                 }
                 else {
                     sibling.deleteData(0, 1);
@@ -10501,7 +11085,7 @@
         }
     };
     const FakeCaret = (editor, root, isBlock, hasFocus) => {
-        const lastVisualCaret = value$2();
+        const lastVisualCaret = value$1();
         let cursorInterval;
         let caretContainerNode;
         const caretBlock = getForcedRootBlock(editor);
@@ -10620,11 +11204,9 @@
     const isBlockLike = matchStyleValues('display', 'block table table-cell table-row table-caption list-item');
     const isCaretContainer = isCaretContainer$2;
     const isCaretContainerBlock = isCaretContainerBlock$1;
-    const isElement$2 = isElement$6;
+    const isElement$3 = isElement$7;
     const isText$4 = isText$b;
     const isCaretCandidate$1 = isCaretCandidate$3;
-    const isForwards = (direction) => direction === 1 /* HDirection.Forwards */;
-    const isBackwards = (direction) => direction === -1 /* HDirection.Backwards */;
     const skipCaretContainers = (walk, shallow) => {
         let node;
         while ((node = walk(shallow))) {
@@ -10669,13 +11251,18 @@
     const getEditingHost = (node, rootNode) => {
         const isCETrue = (node) => isContentEditableTrue$1(node.dom);
         const isRoot = (node) => node.dom === rootNode;
-        return ancestor$4(SugarElement.fromDom(node), isCETrue, isRoot)
+        return ancestor$5(SugarElement.fromDom(node), isCETrue, isRoot)
             .map((elm) => elm.dom)
             .getOr(rootNode);
     };
+    const isAbsPositionedElement = (node) => isElement$7(node) && get$8(SugarElement.fromDom(node), 'position') === 'absolute';
+    const isInlineBlock = (node, rootNode) => node.parentNode !== rootNode;
+    const isInlineAbsPositionedCEF = (node, rootNode) => isContentEditableFalse$6(node) && isAbsPositionedElement(node) && isInlineBlock(node, rootNode);
     const getParentBlock$3 = (node, rootNode) => {
         while (node && node !== rootNode) {
-            if (isBlockLike(node)) {
+            // Exclude inline absolutely positioned CEF elements since they have 'display: block'
+            // Created TINY-12922 to improve handling non CEF elements
+            if (isBlockLike(node) && !isInlineAbsPositionedCEF(node, rootNode)) {
                 return node;
             }
             node = node.parentNode;
@@ -10689,14 +11276,13 @@
         }
         const container = caretPosition.container();
         const offset = caretPosition.offset();
-        if (!isElement$2(container)) {
+        if (!isElement$3(container)) {
             return Optional.none();
         }
         return Optional.from(container.childNodes[offset + relativeOffset]);
     };
     const beforeAfter = (before, node) => {
-        var _a;
-        const doc = (_a = node.ownerDocument) !== null && _a !== void 0 ? _a : document;
+        const doc = node.ownerDocument ?? document;
         const range = doc.createRange();
         if (before) {
             range.setStartBefore(node);
@@ -10732,7 +11318,7 @@
     };
     const before$1 = curry(beforeAfter, true);
     const after$1 = curry(beforeAfter, false);
-    const normalizeRange = (direction, root, range) => {
+    const normalizeRange$2 = (direction, root, range) => {
         let node;
         const leanLeft = curry(lean, true, root);
         const leanRight = curry(lean, false, root);
@@ -10743,13 +11329,13 @@
             const location = block.getAttribute('data-mce-caret');
             if (location === 'before') {
                 node = block.nextSibling;
-                if (isFakeCaretTarget(node)) {
+                if (isFakeCaretTarget(node) || isDetails(node)) {
                     return before$1(node);
                 }
             }
             if (location === 'after') {
                 node = block.previousSibling;
-                if (isFakeCaretTarget(node)) {
+                if (isFakeCaretTarget(node) || isDetails(node)) {
                     return after$1(node);
                 }
             }
@@ -10818,7 +11404,7 @@
     };
     const getRelativeCefElm = (forward, caretPosition) => getChildNodeAtRelativeOffset(forward ? 0 : -1, caretPosition).filter(isContentEditableFalse$6);
     const getNormalizedRangeEndPoint = (direction, root, range) => {
-        const normalizedRange = normalizeRange(direction, root, range);
+        const normalizedRange = normalizeRange$2(direction, root, range);
         return direction === -1 ? CaretPosition.fromRangeStart(normalizedRange) : CaretPosition.fromRangeEnd(normalizedRange);
     };
     const getElementFromPosition = (pos) => Optional.from(pos.getNode()).map(SugarElement.fromDom);
@@ -10835,16 +11421,30 @@
     const isMoveInsideSameBlock = (from, to) => {
         const inSameBlock = isInSameBlock(from, to);
         // Handle bogus BR <p>abc|<br></p>
-        if (!inSameBlock && isBr$6(from.getNode())) {
+        if (!inSameBlock && isBr$7(from.getNode())) {
             return true;
         }
         return inSameBlock;
     };
 
+    /**
+     * This module contains logic for moving around a virtual caret in logical order within a DOM element.
+     *
+     * It ignores the most obvious invalid caret locations such as within a script element or within a
+     * contentEditable=false element but it will return locations that isn't possible to render visually.
+     *
+     * @private
+     * @class tinymce.caret.CaretWalker
+     * @example
+     * const caretWalker = CaretWalker(rootElm);
+     *
+     * const prevLogicalCaretPosition = caretWalker.prev(CaretPosition.fromRangeStart(range));
+     * const nextLogicalCaretPosition = caretWalker.next(CaretPosition.fromRangeEnd(range));
+     */
     const isContentEditableFalse$5 = isContentEditableFalse$a;
     const isText$3 = isText$b;
-    const isElement$1 = isElement$6;
-    const isBr$2 = isBr$6;
+    const isElement$2 = isElement$7;
+    const isBr$3 = isBr$7;
     const isCaretCandidate = isCaretCandidate$3;
     const isAtomic = isAtomic$1;
     const isEditableCaretCandidate = isEditableCaretCandidate$1;
@@ -10881,7 +11481,7 @@
             }
         }
         if (isBackwards(direction)) {
-            if (isBr$2(node)) {
+            if (isBr$3(node)) {
                 return CaretPosition.before(node);
             }
             return CaretPosition.after(node);
@@ -10907,13 +11507,13 @@
         let nextNode;
         let innerNode;
         let caretPosition;
-        if (!isElement$1(root) || !startPos) {
+        if (!isElement$2(root) || !startPos) {
             return null;
         }
         if (startPos.isEqual(CaretPosition.after(root)) && root.lastChild) {
             caretPosition = CaretPosition.after(root.lastChild);
-            if (isBackwards(direction) && isCaretCandidate(root.lastChild) && isElement$1(root.lastChild)) {
-                return isBr$2(root.lastChild) ? CaretPosition.before(root.lastChild) : caretPosition;
+            if (isBackwards(direction) && isCaretCandidate(root.lastChild) && isElement$2(root.lastChild)) {
+                return isBr$3(root.lastChild) ? CaretPosition.before(root.lastChild) : caretPosition;
             }
         }
         else {
@@ -10952,7 +11552,7 @@
             if (isForwards(direction) && offset < container.childNodes.length) {
                 nextNode = nodeAtIndex(container, offset);
                 if (isCaretCandidate(nextNode)) {
-                    if (isBr$2(nextNode)) {
+                    if (isBr$3(nextNode)) {
                         return moveForwardFromBr(root, nextNode);
                     }
                     if (!isAtomic(nextNode)) {
@@ -11025,7 +11625,7 @@
         const position = forward ? CaretPosition.before(start) : CaretPosition.after(start);
         return fromPosition(forward, root, position);
     };
-    const afterElement = (node) => isBr$6(node) ? CaretPosition.before(node) : CaretPosition.after(node);
+    const afterElement = (node) => isBr$7(node) ? CaretPosition.before(node) : CaretPosition.after(node);
     const isBeforeOrStart = (position) => {
         if (CaretPosition.isTextPosition(position)) {
             return position.offset() === 0;
@@ -11044,7 +11644,7 @@
         }
     };
     const isBeforeAfterSameElement = (from, to) => !CaretPosition.isTextPosition(from) && !CaretPosition.isTextPosition(to) && from.getNode() === to.getNode(true);
-    const isAtBr = (position) => !CaretPosition.isTextPosition(position) && isBr$6(position.getNode());
+    const isAtBr = (position) => !CaretPosition.isTextPosition(position) && isBr$7(position.getNode());
     const shouldSkipPosition = (forward, from, to) => {
         if (forward) {
             return !isBeforeAfterSameElement(from, to) && !isAtBr(from) && isAfterOrEnd(from) && isBeforeOrStart(to);
@@ -11092,7 +11692,7 @@
     const lastPositionIn = curry(positionIn, false);
 
     const CARET_ID = '_mce_caret';
-    const isCaretNode = (node) => isElement$6(node) && node.id === CARET_ID;
+    const isCaretNode = (node) => isElement$7(node) && node.id === CARET_ID;
     const getParentCaretContainer = (body, node) => {
         let currentNode = node;
         while (currentNode && currentNode !== body) {
@@ -11113,7 +11713,7 @@
     const isForwardBookmark = (bookmark) => !isIndexBookmark(bookmark) && isBoolean(bookmark.forward) ? bookmark.forward : true;
     const addBogus = (dom, node) => {
         // Adds a bogus BR element for empty block elements
-        if (isElement$6(node) && dom.isBlock(node) && !node.innerHTML) {
+        if (isElement$7(node) && dom.isBlock(node) && !node.innerHTML) {
             node.innerHTML = '<br data-mce-bogus="1" />';
         }
         return node;
@@ -11129,14 +11729,13 @@
         });
     };
     const insertZwsp = (node, rng) => {
-        var _a;
-        const doc = (_a = node.ownerDocument) !== null && _a !== void 0 ? _a : document;
+        const doc = node.ownerDocument ?? document;
         const textNode = doc.createTextNode(ZWSP$1);
         node.appendChild(textNode);
         rng.setStart(textNode, 0);
         rng.setEnd(textNode, 0);
     };
-    const isEmpty$1 = (node) => !node.hasChildNodes();
+    const isEmpty$3 = (node) => !node.hasChildNodes();
     const tryFindRangePosition = (node, rng) => lastPositionIn(node).fold(never, (pos) => {
         rng.setStart(pos.container(), pos.offset());
         rng.setEnd(pos.container(), pos.offset());
@@ -11145,7 +11744,7 @@
     // Since we trim zwsp from undo levels the caret format containers
     // may be empty if so pad them with a zwsp and move caret there
     const padEmptyCaretContainer = (root, node, rng) => {
-        if (isEmpty$1(node) && getParentCaretContainer(root, node)) {
+        if (isEmpty$3(node) && getParentCaretContainer(root, node)) {
             insertZwsp(node, rng);
             return true;
         }
@@ -11178,7 +11777,7 @@
                 offset = Math.min(point[0], node.data.length);
             }
             // Move element offset to best suitable location
-            if (isElement$6(node)) {
+            if (isElement$7(node)) {
                 offset = Math.min(point[0], node.childNodes.length);
             }
             // Set offset within container node
@@ -11192,9 +11791,9 @@
         return true;
     };
     const isValidTextNode = (node) => isText$b(node) && node.data.length > 0;
-    const restoreEndPoint = (dom, suffix, bookmark) => {
+    const restoreEndPoint$1 = (dom, suffix, bookmark) => {
         const marker = dom.get(bookmark.id + '_' + suffix);
-        const markerParent = marker === null || marker === void 0 ? void 0 : marker.parentNode;
+        const markerParent = marker?.parentNode;
         const keep = bookmark.keep;
         if (marker && markerParent) {
             let container;
@@ -11286,8 +11885,8 @@
         }
     };
     const resolveId = (dom, bookmark) => {
-        const startPos = restoreEndPoint(dom, 'start', bookmark);
-        const endPos = restoreEndPoint(dom, 'end', bookmark);
+        const startPos = restoreEndPoint$1(dom, 'start', bookmark);
+        const endPos = restoreEndPoint$1(dom, 'end', bookmark);
         return lift2(startPos, endPos.or(startPos), (spos, epos) => {
             const range = dom.createRng();
             range.setStart(addBogus(dom, spos.container()), spos.offset());
@@ -11322,8 +11921,8 @@
         return Optional.none();
     };
 
-    const getBookmark$2 = (selection, type, normalized) => {
-        return getBookmark$3(selection, type, normalized);
+    const getBookmark$1 = (selection, type, normalized) => {
+        return getBookmark$2(selection, type, normalized);
     };
     const moveToBookmark = (selection, bookmark) => {
         resolve(selection, bookmark).each(({ range, forward }) => {
@@ -11331,7 +11930,7 @@
         });
     };
     const isBookmarkNode$1 = (node) => {
-        return isElement$6(node) && node.tagName === 'SPAN' && node.getAttribute('data-mce-type') === 'bookmark';
+        return isElement$7(node) && node.tagName === 'SPAN' && node.getAttribute('data-mce-type') === 'bookmark';
     };
 
     const is = (expected) => (actual) => expected === actual;
@@ -11365,7 +11964,7 @@
         return selectedCells.length > 0 ? selectedCells : getCellsFromRanges(ranges);
     };
     const getCellsFromEditor = (editor) => getCellsFromElementOrRanges(getRanges(editor.selection.getSel()), SugarElement.fromDom(editor.getBody()));
-    const getClosestTable = (cell, isRoot) => ancestor$3(cell, 'table', isRoot);
+    const getClosestTable = (cell, isRoot) => ancestor$4(cell, 'table', isRoot);
 
     const getStartNode = (rng) => {
         const sc = rng.startContainer, so = rng.startOffset;
@@ -11477,9 +12076,32 @@
         executor(bookmark);
         selection.moveToBookmark(bookmark);
     };
+    const isSelectionOverWholeNode = (range, nodeTypePredicate) => range.startContainer === range.endContainer
+        && range.endOffset - range.startOffset === 1
+        && nodeTypePredicate(range.startContainer.childNodes[range.startOffset]);
+    const isSelectionOverWholeHTMLElement = (range) => isSelectionOverWholeNode(range, isHTMLElement);
+    const isSelectionOverWholeTextNode = (range) => isSelectionOverWholeNode(range, isText$b);
+    const isSelectionOverWholeAnchor = (range) => isSelectionOverWholeNode(range, isAnchor);
+    const isRngStartAtStartOfElement = (rng, elm) => prevPosition(elm, CaretPosition.fromRangeStart(rng)).isNone();
+    const isRngEndAtEndOfElement = (rng, elm) => {
+        return nextPosition(elm, CaretPosition.fromRangeEnd(rng))
+            .exists((pos) => !isBr$7(pos.getNode()) || nextPosition(elm, pos).isSome()) === false;
+    };
+    const getFullySelectedBlocksFromRange = (rng, blocks) => {
+        if (blocks.length === 1) {
+            return isRngStartAtStartOfElement(rng, blocks[0]) && isRngEndAtEndOfElement(rng, blocks[0]) ? blocks : [];
+        }
+        else {
+            const first = head(blocks).filter((elm) => isRngStartAtStartOfElement(rng, elm)).toArray();
+            const last = last$2(blocks).filter((elm) => isRngEndAtEndOfElement(rng, elm)).toArray();
+            const middle = blocks.slice(1, -1);
+            return first.concat(middle).concat(last);
+        }
+    };
+    const getFullySelectedBlocks$1 = (selection) => selection.isCollapsed() ? [] : getFullySelectedBlocksFromRange(selection.getRng(), selection.getSelectedBlocks());
 
-    const isNode = (node) => isNumber(node === null || node === void 0 ? void 0 : node.nodeType);
-    const isElementNode$1 = (node) => isElement$6(node) && !isBookmarkNode$1(node) && !isCaretNode(node) && !isBogus$1(node);
+    const isNode = (node) => isNumber(node?.nodeType);
+    const isElementNode$1 = (node) => isElement$7(node) && !isBookmarkNode$1(node) && !isCaretNode(node) && !isBogus$1(node);
     // In TinyMCE, directly selected elements are indicated with the data-mce-selected attribute
     // Elements that can be directly selected include control elements such as img, media elements, noneditable elements and others
     const isElementDirectlySelected = (dom, node) => {
@@ -11514,7 +12136,6 @@
     };
     // Note: The reason why we only care about moving the start is because MatchFormat and its function use the start of the selection to determine if a selection has a given format or not
     const moveStartToNearestText = (dom, selection) => {
-        var _a, _b;
         const rng = selection.getRng();
         const { startContainer, startOffset } = rng;
         const selectedNode = selection.getNode();
@@ -11522,17 +12143,17 @@
             return;
         }
         // Try move startContainer/startOffset to a suitable text node
-        if (isElement$6(startContainer)) {
+        if (isElement$7(startContainer)) {
             const nodes = startContainer.childNodes;
             const root = dom.getRoot();
             let walker;
             if (startOffset < nodes.length) {
                 const startNode = nodes[startOffset];
-                walker = new DomTreeWalker(startNode, (_a = dom.getParent(startNode, dom.isBlock)) !== null && _a !== void 0 ? _a : root);
+                walker = new DomTreeWalker(startNode, dom.getParent(startNode, dom.isBlock) ?? root);
             }
             else {
                 const startNode = nodes[nodes.length - 1];
-                walker = new DomTreeWalker(startNode, (_b = dom.getParent(startNode, dom.isBlock)) !== null && _b !== void 0 ? _b : root);
+                walker = new DomTreeWalker(startNode, dom.getParent(startNode, dom.isBlock) ?? root);
                 walker.next(true);
             }
             for (let node = walker.current(); node; node = walker.next()) {
@@ -11562,15 +12183,15 @@
     const getNonWhiteSpaceSibling = (node, next, inc) => {
         if (node) {
             const nextName = next ? 'nextSibling' : 'previousSibling';
-            for (node = inc ? node : node[nextName]; node; node = node[nextName]) {
-                if (isElement$6(node) || !isWhiteSpaceNode$1(node)) {
+            for (node = node[nextName]; node; node = node[nextName]) {
+                if (isElement$7(node) || !isWhiteSpaceNode$1(node)) {
                     return node;
                 }
             }
         }
         return undefined;
     };
-    const isTextBlock$1 = (schema, node) => !!schema.getTextBlockElements()[node.nodeName.toLowerCase()] || isTransparentBlock(schema, node);
+    const isTextBlock$2 = (schema, node) => !!schema.getTextBlockElements()[node.nodeName.toLowerCase()] || isTransparentBlock(schema, node);
     const isValid = (ed, parent, child) => {
         return ed.schema.isValidChild(parent, child);
     };
@@ -11590,9 +12211,16 @@
     const isWrapNoneditableTarget = (editor, node) => {
         const baseDataSelector = '[data-mce-cef-wrappable]';
         const formatNoneditableSelector = getFormatNoneditableSelector(editor);
-        const selector = isEmpty$3(formatNoneditableSelector) ? baseDataSelector : `${baseDataSelector},${formatNoneditableSelector}`;
-        return is$1(SugarElement.fromDom(node), selector);
+        const selector = isEmpty$5(formatNoneditableSelector) ? baseDataSelector : `${baseDataSelector},${formatNoneditableSelector}`;
+        return is$2(SugarElement.fromDom(node), selector);
     };
+    const hasEditableDescendants = (dom, node) => dom.select('[contenteditable="true"]', node).length > 0;
+    const getEditableDescendants = (dom, parent) => foldl(from(parent.childNodes), (editableDescendants, child) => [
+        ...editableDescendants,
+        ...(isElement$7(child) && dom.getContentEditable(child) === 'true'
+            ? [child]
+            : getEditableDescendants(dom, child))
+    ], []);
     // A noneditable element is wrappable if it:
     // - is valid target (has data-mce-cef-wrappable attribute or matches selector from option)
     // - has no editable descendants - removing formats in the editable region can result in the wrapped noneditable being split which is undesirable
@@ -11601,7 +12229,7 @@
         return (isElementNode$1(node) &&
             dom.getContentEditable(node) === 'false' &&
             isWrapNoneditableTarget(editor, node) &&
-            dom.select('[contenteditable="true"]', node).length === 0);
+            !hasEditableDescendants(dom, node));
     };
     /**
      * Replaces variables in the value. The variable format is %var.
@@ -11665,7 +12293,7 @@
     const getTextDecoration = (dom, node) => {
         let decoration;
         dom.getParent(node, (n) => {
-            if (isElement$6(n)) {
+            if (isElement$7(n)) {
                 decoration = dom.getStyle(n, 'text-decoration');
                 return !!decoration && decoration !== 'none';
             }
@@ -11685,7 +12313,7 @@
     const isVariableFormatName = (editor, formatName) => {
         const hasVariableValues = (format) => {
             const isVariableValue = (val) => isFunction(val) || val.length > 1 && val.charAt(0) === '%';
-            return exists(['styles', 'attributes'], (key) => get$a(format, key).exists((field) => {
+            return exists(['styles', 'attributes'], (key) => get$b(format, key).exists((field) => {
                 const fieldValues = isArray$1(field) ? field : values(field);
                 return exists(fieldValues, isVariableValue);
             }));
@@ -11713,7 +12341,7 @@
     const isNonWrappingBlockFormat = (format) => isBlockFormat(format) && format.wrapper !== true;
     const isSelectorFormat = (format) => hasNonNullableKey(format, 'selector');
     const isInlineFormat = (format) => hasNonNullableKey(format, 'inline');
-    const isMixedFormat = (format) => isSelectorFormat(format) && isInlineFormat(format) && is$3(get$a(format, 'mixed'), true);
+    const isMixedFormat = (format) => isSelectorFormat(format) && isInlineFormat(format) && is$4(get$b(format, 'mixed'), true);
     const shouldExpandToSelector = (format) => isSelectorFormat(format) && format.expand !== false && !isInlineFormat(format);
     const getEmptyCaretContainers = (node) => {
         const nodes = [];
@@ -11723,7 +12351,7 @@
                 return [];
             }
             // Collect nodes
-            if (isElement$6(tempNode)) {
+            if (isElement$7(tempNode)) {
                 nodes.push(tempNode);
             }
             tempNode = tempNode.firstChild;
@@ -11740,15 +12368,15 @@
     const isBookmarkNode = isBookmarkNode$1;
     const getParents$1 = getParents$2;
     const isWhiteSpaceNode = isWhiteSpaceNode$1;
-    const isTextBlock = isTextBlock$1;
-    const isBogusBr = (node) => {
-        return isBr$6(node) && node.getAttribute('data-mce-bogus') && !node.nextSibling;
+    const isTextBlock$1 = isTextBlock$2;
+    const isBogusBr$1 = (node) => {
+        return isBr$7(node) && node.getAttribute('data-mce-bogus') && !node.nextSibling;
     };
     // Expands the node to the closes contentEditable false element if it exists
     const findParentContentEditable = (dom, node) => {
         let parent = node;
         while (parent) {
-            if (isElement$6(parent) && dom.getContentEditable(parent)) {
+            if (isElement$7(parent) && dom.getContentEditable(parent)) {
                 return dom.getContentEditable(parent) === 'false' ? parent : node;
             }
             parent = parent.parentNode;
@@ -11801,7 +12429,7 @@
     };
     const findSelectorEndPoint = (dom, formatList, rng, container, siblingName) => {
         const sibling = container[siblingName];
-        if (isText$b(container) && isEmpty$3(container.data) && sibling) {
+        if (isText$b(container) && isEmpty$5(container.data) && sibling) {
             container = sibling;
         }
         const parents = getParents$1(dom, container);
@@ -11820,7 +12448,6 @@
         return container;
     };
     const findBlockEndPoint = (dom, formatList, container, siblingName) => {
-        var _a;
         let node = container;
         const root = dom.getRoot();
         const format = formatList[0];
@@ -11830,10 +12457,10 @@
         }
         // Expand to first wrappable block element or any block element
         if (!node) {
-            const scopeRoot = (_a = dom.getParent(container, 'LI,TD,TH,SUMMARY')) !== null && _a !== void 0 ? _a : root;
+            const scopeRoot = dom.getParent(container, 'LI,TD,TH,SUMMARY') ?? root;
             node = dom.getParent(isText$b(container) ? container.parentNode : container, 
             // Fixes #6183 where it would expand to editable parent element in inline mode
-            (node) => node !== root && isTextBlock(dom.schema, node), scopeRoot);
+            (node) => node !== root && isTextBlock$1(dom.schema, node), scopeRoot);
         }
         // Exclude inner lists from wrapping
         if (node && isBlockFormat(format) && format.wrapper) {
@@ -11891,7 +12518,7 @@
             for (let sibling = parent[siblingName]; sibling; sibling = sibling[siblingName]) {
                 // Allow spaces if not at the edge of a block element, as the spaces won't have been collapsed
                 const allowSpaces = isText$b(sibling) && !isAtBlockBoundary$1(dom, root, sibling, siblingName);
-                if (!isBookmarkNode(sibling) && !isBogusBr(sibling) && !isWhiteSpaceNode(sibling, allowSpaces)) {
+                if (!isBookmarkNode(sibling) && !isBogusBr$1(sibling) && !isWhiteSpaceNode(sibling, allowSpaces)) {
                     return parent;
                 }
             }
@@ -11912,14 +12539,14 @@
         let { startContainer, startOffset, endContainer, endOffset } = rng;
         const format = formatList[0];
         // If index based start position then resolve it
-        if (isElement$6(startContainer) && startContainer.hasChildNodes()) {
+        if (isElement$7(startContainer) && startContainer.hasChildNodes()) {
             startContainer = getNode$1(startContainer, startOffset);
             if (isText$b(startContainer)) {
                 startOffset = 0;
             }
         }
         // If index based end position then resolve it
-        if (isElement$6(endContainer) && endContainer.hasChildNodes()) {
+        if (isElement$7(endContainer) && endContainer.hasChildNodes()) {
             endContainer = getNode$1(endContainer, rng.collapsed ? endOffset : endOffset - 1);
             if (isText$b(endContainer)) {
                 endOffset = endContainer.data.length;
@@ -12007,12 +12634,12 @@
             }
         }
         // Setup index for startContainer
-        if (isElement$6(startContainer) && startContainer.parentNode) {
+        if (isElement$7(startContainer) && startContainer.parentNode) {
             startOffset = dom.nodeIndex(startContainer);
             startContainer = startContainer.parentNode;
         }
         // Setup index for endContainer
-        if (isElement$6(endContainer) && endContainer.parentNode) {
+        if (isElement$7(endContainer) && endContainer.parentNode) {
             endOffset = dom.nodeIndex(endContainer) + 1;
             endContainer = endContainer.parentNode;
         }
@@ -12026,7 +12653,6 @@
     };
 
     const walk$3 = (dom, rng, callback) => {
-        var _a;
         const startOffset = rng.startOffset;
         const startContainer = getNode$1(rng.startContainer, startOffset);
         const endOffset = rng.endOffset;
@@ -12077,7 +12703,7 @@
             return callback(exclude([startContainer]));
         }
         // Find common ancestor and end points
-        const ancestor = (_a = dom.findCommonAncestor(startContainer, endContainer)) !== null && _a !== void 0 ? _a : dom.getRoot();
+        const ancestor = dom.findCommonAncestor(startContainer, endContainer) ?? dom.getRoot();
         // Process left side
         if (dom.isChildOf(startContainer, endContainer)) {
             return walkBoundary(startContainer, ancestor, true);
@@ -12115,7 +12741,7 @@
         // Footnootes plugin
         'div.mce-footnotes'
     ];
-    const isZeroWidth = (elem) => isText$c(elem) && get$4(elem) === ZWSP$1;
+    const isZeroWidth = (elem) => isText$c(elem) && get$5(elem) === ZWSP$1;
     const context = (editor, elem, wrapName, nodeName) => parentElement(elem).fold(() => "skipping" /* ChildContext.Skipping */, (parent) => {
         // We used to skip these, but given that they might be representing empty paragraphs, it probably
         // makes sense to treat them just like text nodes
@@ -12128,7 +12754,7 @@
         else if (isCaretNode(elem.dom)) {
             return "caret" /* ChildContext.Caret */;
         }
-        else if (exists(validBlocks, (selector) => is$1(elem, selector))) {
+        else if (exists(validBlocks, (selector) => is$2(elem, selector))) {
             return "valid-block" /* ChildContext.ValidBlock */;
         }
         else if (!isValid(editor, wrapName, nodeName) || !isValid(editor, name(parent), wrapName)) {
@@ -12148,18 +12774,18 @@
     const applyAnnotation = (elem, masterUId, data, annotationName, decorate, directAnnotation) => {
         const { uid = masterUId, ...otherData } = data;
         add$2(elem, annotation());
-        set$4(elem, `${dataAnnotationId()}`, uid);
-        set$4(elem, `${dataAnnotation()}`, annotationName);
+        set$5(elem, `${dataAnnotationId()}`, uid);
+        set$5(elem, `${dataAnnotation()}`, annotationName);
         const { attributes = {}, classes = [] } = decorate(uid, otherData);
         setAll$1(elem, attributes);
         add$1(elem, classes);
         if (directAnnotation) {
             if (classes.length > 0) {
-                set$4(elem, `${dataAnnotationClasses()}`, classes.join(','));
+                set$5(elem, `${dataAnnotationClasses()}`, classes.join(','));
             }
             const attributeNames = keys(attributes);
             if (attributeNames.length > 0) {
-                set$4(elem, `${dataAnnotationAttributes()}`, attributeNames.join(','));
+                set$5(elem, `${dataAnnotationAttributes()}`, attributeNames.join(','));
             }
         }
     };
@@ -12186,7 +12812,7 @@
         // Setup the spans for the comments
         const master = makeAnnotation(editor.getDoc(), uid, data, annotationName, decorate);
         // Set the current wrapping element
-        const wrapper = value$2();
+        const wrapper = value$1();
         // Clear the current wrapping element, so that subsequent calls to
         // getOrOpenWrapper spawns a new one.
         const finishWrapper = () => {
@@ -12207,7 +12833,7 @@
             switch (ctx) {
                 case "invalid-child" /* ChildContext.InvalidChild */: {
                     finishWrapper();
-                    const children = children$1(elem);
+                    const children = children$2(elem);
                     processElements(children);
                     finishWrapper();
                     break;
@@ -12248,7 +12874,7 @@
             if (selection.getRng().collapsed && !hasFakeSelection) {
                 const wrapper = makeAnnotation(editor.getDoc(), masterUid, data, name, settings.decorate);
                 // Put something visible in the marker
-                set$3(wrapper, nbsp);
+                set$4(wrapper, nbsp);
                 selection.getRng().insertNode(wrapper.dom);
                 selection.select(wrapper.dom);
             }
@@ -12267,8 +12893,8 @@
 
     const Annotator = (editor) => {
         const registry = create$a();
-        setup$x(editor, registry);
-        const changes = setup$y(editor, registry);
+        setup$D(editor, registry);
+        const changes = setup$E(editor, registry);
         const isSpan = isTag('span');
         const removeAnnotations = (elements) => {
             each$e(elements, (element) => {
@@ -12361,6 +12987,113 @@
         };
     };
 
+    const announcerContainerId = generate('tiny-aria-announcer');
+    const POLITE_MESSAGE_TTL_MS = 600000; // 10 minutes
+    const CREATE_DELAY_MS = 100; // Delay before creating announcer regions to avoid interfering with screen readers initial announcements.
+    const politeTimestampAttr = 'data-mce-announced-at';
+    const OFFSCREEN_STYLES = {
+        position: 'absolute',
+        left: '-9999px',
+        width: '1px',
+        height: '1px',
+        overflow: 'hidden'
+    };
+    const createRegion = (live) => {
+        const region = SugarElement.fromTag('div');
+        setAll$1(region, {
+            'aria-live': live,
+            'aria-atomic': 'false',
+            'aria-relevant': 'additions'
+        });
+        return region;
+    };
+    const isConnected = (element) => element.dom.isConnected;
+    const createNewState = () => {
+        const container = SugarElement.fromTag('div');
+        const politeRegion = createRegion('polite');
+        const assertiveRegion = createRegion('assertive');
+        set$5(container, 'id', announcerContainerId);
+        setAll(container, OFFSCREEN_STYLES);
+        append$1(container, politeRegion);
+        append$1(container, assertiveRegion);
+        append$1(body(), container);
+        return { container, politeRegion, assertiveRegion };
+    };
+    const cleanupExpiredMessages = (polite, now) => {
+        each$e(children(polite, `div[${politeTimestampAttr}]`), (messageDiv) => {
+            getOpt(messageDiv, politeTimestampAttr)
+                .bind((value) => toInt(value))
+                .filter((announcedAt) => now - announcedAt > POLITE_MESSAGE_TTL_MS)
+                .each(() => remove$8(messageDiv));
+        });
+    };
+    const createAnnouncer = () => {
+        const state = value$1();
+        const mountRegions = async () => {
+            const createNewPendingState = async () => {
+                const promise = new Promise((resolve) => {
+                    const newState = createNewState();
+                    setTimeout(() => resolve(newState), CREATE_DELAY_MS);
+                });
+                state.set(promise);
+                return promise;
+            };
+            return state.get().fold(createNewPendingState, async (existingPromise) => {
+                const { container } = await existingPromise;
+                if (isConnected(container)) {
+                    return existingPromise;
+                }
+                else {
+                    // A concurrent caller may have already replaced the stale state while we awaited.
+                    // The block after the await runs atomically, so reuse that state if present and
+                    // only create a fresh one when the state is still the stale promise we observed.
+                    return state.get().filter((current) => current !== existingPromise).getOrThunk(createNewPendingState);
+                }
+            });
+        };
+        const addMessage = (region, message) => {
+            const now = Date.now();
+            cleanupExpiredMessages(region, now);
+            const messageDiv = SugarElement.fromTag('div');
+            set$5(messageDiv, politeTimestampAttr, String(now));
+            append$1(messageDiv, SugarElement.fromText(message));
+            append$1(region, messageDiv);
+        };
+        const polite = async (message) => {
+            const { politeRegion } = await mountRegions();
+            addMessage(politeRegion, message);
+        };
+        const assertive = async (message) => {
+            const { assertiveRegion } = await mountRegions();
+            addMessage(assertiveRegion, message);
+        };
+        return { polite, assertive };
+    };
+
+    const announcer = createAnnouncer();
+    /**
+     * Announces a message to screen readers via an aria-live region, without shifting focus.
+     *
+     * @method announce
+     * @param {String} message The message to announce to screen readers.
+     * @param {Object} options Optional settings.
+     * @param {Boolean} options.assertive If true, uses aria-live="assertive" instead of polite.
+     * @example
+     * tinymce.dom.AriaAnnouncer.announce('Bold on');
+     * tinymce.dom.AriaAnnouncer.announce('Error occurred', { assertive: true });
+     */
+    const announce = (message, options) => {
+        if (options?.assertive === true) {
+            announcer.assertive(message).catch(noop);
+        }
+        else {
+            announcer.polite(message).catch(noop);
+        }
+    };
+    const AriaAnnouncer = {
+        announce
+    };
+
     /**
      * Constructs a new BookmarkManager instance for a specific selection instance.
      *
@@ -12387,7 +13120,7 @@
              * // Restore the selection bookmark
              * tinymce.activeEditor.selection.moveToBookmark(bm);
              */
-            getBookmark: curry(getBookmark$2, selection),
+            getBookmark: curry(getBookmark$1, selection),
             /**
              * Restores the selection to the specified bookmark.
              *
@@ -12425,7 +13158,7 @@
     };
 
     const clamp$1 = (offset, element) => {
-        const max = isText$c(element) ? get$4(element).length : children$1(element).length + 1;
+        const max = isText$c(element) ? get$5(element).length : children$2(element).length + 1;
         if (offset > max) {
             return max;
         }
@@ -12445,7 +13178,7 @@
         const rng = !selection || selection.rangeCount === 0 ? Optional.none() : Optional.from(selection.getRangeAt(0));
         return rng.map(nativeRangeToSelectionRange);
     };
-    const getBookmark$1 = (root) => {
+    const getBookmark = (root) => {
         const win = defaultView(root);
         return readRange(win.dom)
             .filter(isRngInRoot(root));
@@ -12461,12 +13194,12 @@
             rng.setEnd(bookmark.finish.dom, bookmark.foffset);
             return Optional.some(rng);
         }
-        catch (_a) {
+        catch {
             return Optional.none();
         }
     };
     const store = (editor) => {
-        const newBookmark = shouldStore(editor) ? getBookmark$1(SugarElement.fromDom(editor.getBody())) : Optional.none();
+        const newBookmark = shouldStore(editor) ? getBookmark(SugarElement.fromDom(editor.getBody())) : Optional.none();
         editor.bookmark = newBookmark.isSome() ? newBookmark : editor.bookmark;
     };
     const getRng = (editor) => {
@@ -12563,49 +13296,6 @@
         }
     };
 
-    const walkUp = (navigation, doc) => {
-        const frame = navigation.view(doc);
-        return frame.fold(constant([]), (f) => {
-            const parent = navigation.owner(f);
-            const rest = walkUp(navigation, parent);
-            return [f].concat(rest);
-        });
-    };
-    const pathTo = (element, navigation) => {
-        const d = navigation.owner(element);
-        return walkUp(navigation, d);
-    };
-
-    const view = (doc) => {
-        var _a;
-        // Only walk up to the document this script is defined in.
-        // This prevents walking up to the parent window when the editor is in an iframe.
-        const element = doc.dom === document ? Optional.none() : Optional.from((_a = doc.dom.defaultView) === null || _a === void 0 ? void 0 : _a.frameElement);
-        return element.map(SugarElement.fromDom);
-    };
-    const owner = (element) => documentOrOwner(element);
-
-    var Navigation = /*#__PURE__*/Object.freeze({
-        __proto__: null,
-        view: view,
-        owner: owner
-    });
-
-    const find = (element) => {
-        const doc = getDocument();
-        const scroll = get$5(doc);
-        const frames = pathTo(element, Navigation);
-        const offset = viewport(element);
-        const r = foldr(frames, (b, a) => {
-            const loc = viewport(a);
-            return {
-                left: b.left + loc.left,
-                top: b.top + loc.top
-            };
-        }, { left: 0, top: 0 });
-        return SugarPosition(r.left + offset.left + scroll.left, r.top + offset.top + scroll.top);
-    };
-
     const isManualNodeChange = (e) => {
         return e.type === 'nodechange' && e.selectionChange;
     };
@@ -12647,10 +13337,10 @@
     };
 
     let documentFocusInHandler;
-    const DOM$9 = DOMUtils.DOM;
+    const DOM$c = DOMUtils.DOM;
     const isEditorUIElement = (elm) => {
         // Since this can be overridden by third party we need to use the API reference here
-        return isElement$6(elm) && FocusManager.isEditorUIElement(elm);
+        return isElement$7(elm) && FocusManager.isEditorUIElement(elm);
     };
     const isEditorContentAreaElement = (elm) => {
         const classList = elm.classList;
@@ -12665,7 +13355,7 @@
     };
     const isUIElement = (editor, elm) => {
         const customSelector = getCustomUiSelector(editor);
-        const parent = DOM$9.getParent(elm, (elm) => {
+        const parent = DOM$c.getParent(elm, (elm) => {
             return (isEditorUIElement(elm) ||
                 (customSelector ? editor.dom.is(elm, customSelector) : false));
         });
@@ -12674,9 +13364,9 @@
     const getActiveElement = (editor) => {
         try {
             const root = getRootNode(SugarElement.fromDom(editor.getElement()));
-            return active$1(root).fold(() => document.body, (x) => x.dom);
+            return active(root).fold(() => document.body, (x) => x.dom);
         }
-        catch (_a) {
+        catch {
             // IE sometimes fails to get the activeElement when resizing table
             // TODO: Investigate this
             return document.body;
@@ -12692,18 +13382,6 @@
                 fn(contentArea, 'tox-edit-focus');
             }
         };
-        const bringEditorIntoView = (editor) => {
-            const minimumVisibility = 25;
-            if (!editor.iframeElement) {
-                return;
-            }
-            const element = SugarElement.fromDom(editor.iframeElement);
-            const op = find(element);
-            const viewportBounds = getBounds(window);
-            if (op.top < viewportBounds.y || op.top > (viewportBounds.bottom - minimumVisibility)) {
-                element.dom.scrollIntoView({ block: 'center' });
-            }
-        };
         editor.on('focusin', () => {
             const focusedEditor = editorManager.focusedEditor;
             if (isEditorContentAreaElement(getActiveElement(editor))) {
@@ -12717,10 +13395,6 @@
                 editorManager.focusedEditor = editor;
                 editor.dispatch('focus', { blurredEditor: focusedEditor });
                 editor.focus(true);
-                const browser = detect$1().browser;
-                if (editor.inline !== true && (browser.isSafari() || browser.isChromium())) {
-                    bringEditorIntoView(editor);
-                }
             }
         });
         editor.on('focusout', () => {
@@ -12737,6 +13411,8 @@
                 }
             });
         });
+        // The body of a disabled editor is not focusable, so focus leaving it fires no focusout and only this blur clears the highlight
+        editor.on('blur', () => toggleContentAreaOnFocus(editor, remove$4));
         // Check if focus is moved to an element outside the active editor by checking if the target node
         // isn't within the body of the activeEditor nor a UI element such as a dialog child control
         if (!documentFocusInHandler) {
@@ -12755,7 +13431,7 @@
                     });
                 }
             };
-            DOM$9.bind(document, 'focusin', documentFocusInHandler);
+            DOM$c.bind(document, 'focusin', documentFocusInHandler);
         }
     };
     const unregisterDocumentEvents = (editorManager, e) => {
@@ -12763,11 +13439,11 @@
             editorManager.focusedEditor = null;
         }
         if (!editorManager.activeEditor && documentFocusInHandler) {
-            DOM$9.unbind(document, 'focusin', documentFocusInHandler);
+            DOM$c.unbind(document, 'focusin', documentFocusInHandler);
             documentFocusInHandler = null;
         }
     };
-    const setup$w = (editorManager) => {
+    const setup$C = (editorManager) => {
         editorManager.on('AddEditor', curry(registerEvents$1, editorManager));
         editorManager.on('RemoveEditor', curry(unregisterDocumentEvents, editorManager));
     };
@@ -12793,14 +13469,20 @@
             editor.selection.normalize();
         }, (caretPos) => editor.selection.setRng(caretPos.toRange()));
     };
-    const focusBody = (body) => {
+    const focusBody = (body, preventScroll = false) => {
+        if (preventScroll) {
+            // Safari 26 and later scroll the selection into view when an editable element is focused,
+            // even with preventScroll, so measure the scroll and force it back in the same frame.
+            preserve$1(SugarElement.fromDom(body.ownerDocument), () => body.focus({ preventScroll: true }));
+            return;
+        }
         if (body.setActive) {
             // IE 11 sometimes throws "Invalid function" then fallback to focus
             // setActive is better since it doesn't scroll to the element being focused
             try {
                 body.setActive();
             }
-            catch (_a) {
+            catch {
                 body.focus();
             }
         }
@@ -12818,13 +13500,13 @@
         const dos = getRootNode(SugarElement.fromDom(editor.getElement()));
         // Editor container is the obvious one (Menubar, Toolbar, Status bar, Sidebar) and dialogs and menus are in an auxiliary element (silver theme specific)
         // This can't use Focus.search() because only the theme has this element reference
-        return active$1(dos)
+        return active(dos)
             .filter((elem) => !isEditorContentAreaElement(elem.dom) && isUIElement(editor, elem.dom))
             .isSome();
     };
     const hasFocus = (editor) => editor.inline ? hasInlineFocus(editor) : hasIframeFocus(editor);
     const hasEditorOrUiFocus = (editor) => hasFocus(editor) || hasUiFocus(editor);
-    const focusEditor = (editor) => {
+    const focusEditor = (editor, preventScroll) => {
         const selection = editor.selection;
         const body = editor.getBody();
         let rng = selection.getRng();
@@ -12842,9 +13524,9 @@
         const contentEditableHost = getContentEditableHost(editor, selection.getNode());
         if (contentEditableHost && editor.dom.isChildOf(contentEditableHost, body)) {
             if (!hasContentEditableFalseParent$1(editor, contentEditableHost)) {
-                focusBody(body);
+                focusBody(body, preventScroll);
             }
-            focusBody(contentEditableHost);
+            focusBody(contentEditableHost, preventScroll);
             if (!editor.hasEditableRoot()) {
                 restoreBookmark(editor);
             }
@@ -12855,30 +13537,40 @@
         // Focus the window iframe
         if (!editor.inline) {
             // WebKit needs this call to fire focusin event properly see #5948
-            // But Opera pre Blink engine will produce an empty selection so skip Opera
-            if (!Env.browser.isOpera()) {
-                focusBody(body);
+            focusBody(body, preventScroll);
+            if (preventScroll) {
+                if (isNonNullable(editor.iframeElement)) {
+                    editor.iframeElement.focus({ preventScroll: true });
+                }
             }
-            editor.getWin().focus();
+            else {
+                editor.getWin().focus();
+            }
         }
         // Focus the body as well since it's contentEditable
         if (Env.browser.isFirefox() || editor.inline) {
-            focusBody(body);
+            focusBody(body, preventScroll);
             normalizeSelection(editor, rng);
         }
         activateEditor(editor);
     };
     const activateEditor = (editor) => editor.editorManager.setActive(editor);
-    const focus = (editor, skipFocus) => {
+    const normalizeFocusOptions = (args) => {
+        if (isNonNullable(args) && !isBoolean(args)) {
+            return args;
+        }
+        return { scrollToSelection: true };
+    };
+    const focus = (editor, args) => {
         if (editor.removed) {
             return;
         }
-        if (skipFocus) {
+        if (args === true) {
             activateEditor(editor);
+            return;
         }
-        else {
-            focusEditor(editor);
-        }
+        const options = normalizeFocusOptions(args);
+        focusEditor(editor, options.scrollToSelection === false);
     };
 
     /**
@@ -12909,7 +13601,7 @@
     };
 
     const elementSelectionAttr = 'data-mce-selected';
-    const controlElmSelector = 'table,img,figure.image,hr,video,span.mce-preview-object,details';
+    const controlElmSelector = `table,img,figure.image,hr,video,span.mce-preview-object,details,${ucVideoNodeName}`;
     const abs = Math.abs;
     const round$1 = Math.round;
     // Details about each resize handle how to scale etc
@@ -12981,10 +13673,10 @@
                 return false;
             }
             if (dom.hasClass(elm, 'mce-preview-object') && isNonNullable(elm.firstElementChild)) {
-                return is$1(SugarElement.fromDom(elm.firstElementChild), selector);
+                return is$2(SugarElement.fromDom(elm.firstElementChild), selector);
             }
             else {
-                return is$1(SugarElement.fromDom(elm), selector);
+                return is$2(SugarElement.fromDom(elm), selector);
             }
         };
         const createGhostElement = (dom, elm) => {
@@ -13007,16 +13699,35 @@
                 return elm.cloneNode(true);
             }
         };
+        const setUcVideoSizeProp = (element, name, value) => {
+            // this is needed because otherwise the ghost for `uc-video` is not correctly rendered
+            element[name] = value;
+            const minimumWidth = 400;
+            if (element.width > minimumWidth && !(name === 'width' && value < minimumWidth)) {
+                element[name] = value;
+                dom.setStyle(element, name, value);
+            }
+            else {
+                const valueConsideringMinWidth = name === 'height' ? minimumWidth * (ratio ?? 1) : minimumWidth;
+                element[name] = valueConsideringMinWidth;
+                dom.setStyle(element, name, valueConsideringMinWidth);
+            }
+        };
         const setSizeProp = (element, name, value) => {
             if (isNonNullable(value)) {
                 // Resize by using style or attribute
                 const targets = getResizeTargets(element);
                 each$e(targets, (target) => {
-                    if (target.style[name] || !editor.schema.isValid(target.nodeName.toLowerCase(), name)) {
-                        dom.setStyle(target, name, value);
+                    if (isUcVideo(target)) {
+                        setUcVideoSizeProp(target, name, value);
                     }
                     else {
-                        dom.setAttrib(target, name, '' + value);
+                        if (target.style[name] || !editor.schema.isValid(target.nodeName.toLowerCase(), name)) {
+                            dom.setStyle(target, name, value);
+                        }
+                        else {
+                            dom.setAttrib(target, name, '' + value);
+                        }
                     }
                 });
             }
@@ -13037,7 +13748,7 @@
             // Never scale down lower than 5 pixels
             width = width < 5 ? 5 : width;
             height = height < 5 ? 5 : height;
-            if ((isImage(selectedElm) || isMedia(selectedElm)) && getResizeImgProportional(editor) !== false) {
+            if ((isImage(selectedElm) || isMedia(selectedElm) || isUcVideo(selectedElm)) && getResizeImgProportional(editor) !== false) {
                 proportional = !VK.modifierPressed(e);
             }
             else {
@@ -13119,6 +13830,12 @@
             editor.nodeChanged();
         };
         const showResizeRect = (targetElm) => {
+            // The throttled call can fire after setContent has replaced the target, leaving
+            // handles bound to the zero-sized geometry of a detached element
+            if (!targetElm.isConnected) {
+                hideResizeRect();
+                return;
+            }
             unbindResizeHandleEvents();
             // Get position and size of target
             const position = dom.getPos(targetElm, rootElement);
@@ -13155,7 +13872,8 @@
                         startScrollHeight = rootElement.scrollHeight;
                         resizeBackdrop = dom.add(rootElement, 'div', {
                             'class': 'mce-resize-backdrop',
-                            'data-mce-bogus': 'all'
+                            'data-mce-bogus': 'all',
+                            'aria-hidden': 'true'
                         });
                         dom.setStyles(resizeBackdrop, {
                             position: 'fixed',
@@ -13167,6 +13885,7 @@
                         selectedElmGhost = createGhostElement(dom, selectedElm);
                         dom.addClass(selectedElmGhost, 'mce-clonedresizable');
                         dom.setAttrib(selectedElmGhost, 'data-mce-bogus', 'all');
+                        dom.setAttrib(selectedElmGhost, 'aria-hidden', 'true');
                         selectedElmGhost.contentEditable = 'false'; // Hides IE move layer cursor
                         dom.setStyles(selectedElmGhost, {
                             left: selectedElmX,
@@ -13185,7 +13904,8 @@
                         }
                         resizeHelper = dom.add(rootElement, 'div', {
                             'class': 'mce-resize-helper',
-                            'data-mce-bogus': 'all'
+                            'data-mce-bogus': 'all',
+                            'aria-hidden': 'true'
                         }, startW + ' &times; ' + startH);
                     };
                     // Get existing or render resize handle
@@ -13198,6 +13918,7 @@
                         'data-mce-bogus': 'all',
                         'class': 'mce-resizehandle',
                         'unselectable': true,
+                        'aria-hidden': 'true',
                         'style': 'cursor:' + name + '-resize; margin:0; padding:0'
                     });
                     dom.bind(handleElm, 'mousedown', (e) => {
@@ -13217,7 +13938,9 @@
                 hideResizeRect(false);
             }
         };
-        const throttledShowResizeRect = first$1(showResizeRect, 0);
+        // Adaptable so a burst of update requests shows the rect for the most recently
+        // requested element rather than the first, which may since have been detached
+        const throttledShowResizeRect = adaptable(showResizeRect, 0);
         const hideResizeRect = (removeSelected = true) => {
             throttledShowResizeRect.cancel();
             unbindResizeHandleEvents();
@@ -13239,7 +13962,7 @@
                 return;
             }
             const targetElm = e.type === 'mousedown' ? e.target : selection.getNode();
-            const controlElm = closest$3(SugarElement.fromDom(targetElm), controlElmSelector)
+            const controlElm = closest$4(SugarElement.fromDom(targetElm), controlElmSelector)
                 .map((e) => e.dom)
                 .filter((e) => dom.isEditable(e.parentElement) || (e.nodeName === 'IMG' && dom.isEditable(e)))
                 .getOrUndefined();
@@ -13275,7 +13998,7 @@
                 // Disable object resizing on Gecko
                 editor.getDoc().execCommand('enableObjectResizing', false, 'false');
             }
-            catch (_a) {
+            catch {
                 // Ignore
             }
         };
@@ -13343,14 +14066,14 @@
             const walker = new DomTreeWalker(node, dom.getParent(parentNode, dom.isBlock) || dom.getRoot());
             let currentNode;
             while ((currentNode = walker[left ? 'prev' : 'next']())) {
-                if (isBr$6(currentNode)) {
+                if (isBr$7(currentNode)) {
                     return true;
                 }
             }
         }
         return false;
     };
-    const isPrevNode = (node, name) => { var _a; return ((_a = node.previousSibling) === null || _a === void 0 ? void 0 : _a.nodeName) === name; };
+    const isPrevNode = (node, name) => node.previousSibling?.nodeName === name;
     const hasContentEditableFalseParent = (root, node) => {
         let currentNode = node;
         while (currentNode && currentNode !== root) {
@@ -13375,7 +14098,7 @@
         const parentBlockContainer = dom.getParent(parentNode, dom.isBlock) || body;
         // Lean left before the BR element if it's the only BR within a block element. Gecko bug: #6680
         // This: <p><br>|</p> becomes <p>|<br></p>
-        if (left && isBr$6(startNode) && isAfterNode && dom.isEmpty(parentBlockContainer)) {
+        if (left && isBr$7(startNode) && isAfterNode && dom.isEmpty(parentBlockContainer)) {
             return Optional.some(CaretPosition(parentNode, dom.nodeIndex(startNode)));
         }
         // Walk left until we hit a text node we can move to or a block/br/img
@@ -13413,13 +14136,13 @@
         let normalized = false;
         let container = start ? rng.startContainer : rng.endContainer;
         let offset = start ? rng.startOffset : rng.endOffset;
-        const isAfterNode = isElement$6(container) && offset === container.childNodes.length;
+        const isAfterNode = isElement$7(container) && offset === container.childNodes.length;
         const nonEmptyElementsMap = dom.schema.getNonEmptyElements();
         let directionLeft = start;
         if (isCaretContainer$2(container)) {
             return Optional.none();
         }
-        if (isElement$6(container) && offset > container.childNodes.length - 1) {
+        if (isElement$7(container) && offset > container.childNodes.length - 1) {
             directionLeft = false;
         }
         // If the container is a document move it to the body element
@@ -13505,14 +14228,14 @@
             // Becomes: <i><b>|</b><i><br></i>
             // Seems that only gecko has issues with this.
             // Special edge case for <p><a>x</a>|<br></p> since we don't want <p><a>x|</a><br></p>
-            if (isElement$6(container)) {
+            if (isElement$7(container)) {
                 node = container.childNodes[offset];
                 // Offset is after the containers last child
                 // then use the previous child for normalization
                 if (!node) {
                     node = container.childNodes[offset - 1];
                 }
-                if (node && isBr$6(node) && !isPrevNode(node, 'A') &&
+                if (node && isBr$7(node) && !isPrevNode(node, 'A') &&
                     !hasBrBeforeAfter(dom, node, false) && !hasBrBeforeAfter(dom, node, true)) {
                     findTextNodeRelative(dom, isAfterNode, collapsed, true, node).each((pos) => {
                         container = pos.container();
@@ -13686,6 +14409,48 @@
     RangeUtils.getSelectedNode = getSelectedNode;
     RangeUtils.getNode = getNode$1;
 
+    const walkUp = (navigation, doc) => {
+        const frame = navigation.view(doc);
+        return frame.fold(constant([]), (f) => {
+            const parent = navigation.owner(f);
+            const rest = walkUp(navigation, parent);
+            return [f].concat(rest);
+        });
+    };
+    const pathTo = (element, navigation) => {
+        const d = navigation.owner(element);
+        return walkUp(navigation, d);
+    };
+
+    const view = (doc) => {
+        // Only walk up to the document this script is defined in.
+        // This prevents walking up to the parent window when the editor is in an iframe.
+        const element = doc.dom === document ? Optional.none() : Optional.from(doc.dom.defaultView?.frameElement);
+        return element.map(SugarElement.fromDom);
+    };
+    const owner = (element) => documentOrOwner(element);
+
+    var Navigation = /*#__PURE__*/Object.freeze({
+        __proto__: null,
+        owner: owner,
+        view: view
+    });
+
+    const find = (element) => {
+        const doc = getDocument();
+        const scroll = get$6(doc);
+        const frames = pathTo(element, Navigation);
+        const offset = viewport(element);
+        const r = foldr(frames, (b, a) => {
+            const loc = viewport(a);
+            return {
+                left: b.left + loc.left,
+                top: b.top + loc.top
+            };
+        }, { left: 0, top: 0 });
+        return SugarPosition(r.left + offset.left + scroll.left, r.top + offset.top + scroll.top);
+    };
+
     const excludeFromDescend = (element) => name(element) === 'textarea';
     const fireScrollIntoViewEvent = (editor, data) => {
         const scrollEvent = editor.dispatch('ScrollIntoView', data);
@@ -13695,7 +14460,7 @@
         editor.dispatch('AfterScrollIntoView', data);
     };
     const descend = (element, offset) => {
-        const children = children$1(element);
+        const children = children$2(element);
         if (children.length === 0 || excludeFromDescend(element)) {
             return { element, offset };
         }
@@ -13712,17 +14477,17 @@
                     return { element: last, offset: 1 };
                 }
                 else if (isText$c(last)) {
-                    return { element: last, offset: get$4(last).length };
+                    return { element: last, offset: get$5(last).length };
                 }
                 else {
-                    return { element: last, offset: children$1(last).length };
+                    return { element: last, offset: children$2(last).length };
                 }
             }
         }
     };
     const markerInfo = (element, cleanupFun) => {
         const pos = absolute(element);
-        const height = get$6(element);
+        const height = get$7(element);
         return {
             element,
             bottom: pos.top + height,
@@ -13734,7 +14499,7 @@
     const createMarker$1 = (element, offset) => {
         const startPoint = descend(element, offset);
         const span = SugarElement.fromHtml('<span data-mce-bogus="all" style="display: inline-block;">' + ZWSP$1 + '</span>');
-        before$3(startPoint.element, span);
+        before$4(startPoint.element, span);
         return markerInfo(span, () => remove$8(span));
     };
     const elementMarker = (element) => markerInfo(SugarElement.fromDom(element), noop);
@@ -13746,7 +14511,7 @@
         if (fireScrollIntoViewEvent(editor, data)) {
             return;
         }
-        const scrollTop = get$5(doc).top;
+        const scrollTop = get$6(doc).top;
         f(editor, doc, scrollTop, marker, alignToTop);
         fireAfterScrollIntoViewEvent(editor, data);
     };
@@ -13858,7 +14623,7 @@
         return Optional.from(container)
             .map(SugarElement.fromDom)
             .map((elm) => !real || !rng.collapsed ? child$1(elm, resolve(elm, offset)).getOr(elm) : elm)
-            .bind((elm) => isElement$7(elm) ? Optional.some(elm) : parent(elm).filter(isElement$7))
+            .bind((elm) => isElement$8(elm) ? Optional.some(elm) : parent(elm).filter(isElement$8))
             .map((elm) => elm.dom)
             .getOr(root);
     };
@@ -13989,8 +14754,7 @@
         return undefined;
     };
     const isEmptyTextNode = (node) => {
-        var _a;
-        const text = (_a = node.value) !== null && _a !== void 0 ? _a : '';
+        const text = node.value ?? '';
         // Non whitespace content
         if (!isWhitespaceText(text)) {
             return false;
@@ -14036,6 +14800,16 @@
             }
             return node;
         }
+        name;
+        type;
+        attributes;
+        value;
+        parent;
+        firstChild;
+        lastChild;
+        next;
+        prev;
+        raw;
         /**
          * Constructs a new Node instance.
          *
@@ -14347,7 +15121,6 @@
          * node.isEmpty({ img: true });
          */
         isEmpty(elements, whitespace = {}, predicate) {
-            var _a;
             const self = this;
             let node = self.firstChild;
             if (isNonEmptyElement(self)) {
@@ -14377,7 +15150,7 @@
                         return false;
                     }
                     // Keep whitespace preserve elements
-                    if (node.type === 3 && node.parent && whitespace[node.parent.name] && isWhitespaceText((_a = node.value) !== null && _a !== void 0 ? _a : '')) {
+                    if (node.type === 3 && node.parent && whitespace[node.parent.name] && isWhitespaceText(node.value ?? '')) {
                         return false;
                     }
                     // Predicate tells that the node is contents
@@ -14421,7 +15194,7 @@
     const trimTemporaryNodes = (tempAttrs, body) => {
         each$e(getTemporaryNodes(tempAttrs, body), (elm) => {
             const element = SugarElement.fromDom(elm);
-            if (get$9(element, 'data-mce-bogus') === 'all') {
+            if (get$a(element, 'data-mce-bogus') === 'all') {
                 remove$8(element);
             }
             else {
@@ -14471,16 +15244,20 @@
         return trimmed;
     };
 
+    const trimEmptyContents = (rootBlock, html) => {
+        const emptyRegExp = new RegExp(`^(<${rootBlock}[^>]*>(&nbsp;|&#160;|\\s|\u00a0|<br \\/>|)<\\/${rootBlock}>[\r\n]*|<br \\/>[\r\n]*)$`);
+        return html.replace(emptyRegExp, '');
+    };
     const cleanupBogusElements = (parent) => {
         const bogusElements = descendants(parent, '[data-mce-bogus]');
         each$e(bogusElements, (elem) => {
-            const bogusValue = get$9(elem, 'data-mce-bogus');
+            const bogusValue = get$a(elem, 'data-mce-bogus');
             if (bogusValue === 'all') {
                 remove$8(elem);
             }
-            else if (isBr$5(elem)) {
+            else if (isBr$6(elem)) {
                 // Need to keep bogus padding brs represented as a zero-width space so that they aren't collapsed by the browser
-                before$3(elem, SugarElement.fromText(zeroWidth));
+                before$4(elem, SugarElement.fromText(zeroWidth));
                 remove$8(elem);
             }
             else {
@@ -14495,22 +15272,17 @@
         });
     };
 
-    const trimEmptyContents = (editor, html) => {
-        const blockName = getForcedRootBlock(editor);
-        const emptyRegExp = new RegExp(`^(<${blockName}[^>]*>(&nbsp;|&#160;|\\s|\u00a0|<br \\/>|)<\\/${blockName}>[\r\n]*|<br \\/>[\r\n]*)$`);
-        return html.replace(emptyRegExp, '');
-    };
     const getPlainTextContent = (editor, body) => {
         const doc = editor.getDoc();
         const dos = getRootNode(SugarElement.fromDom(editor.getBody()));
         const offscreenDiv = SugarElement.fromTag('div', doc);
-        set$4(offscreenDiv, 'data-mce-bogus', 'all');
+        set$5(offscreenDiv, 'data-mce-bogus', 'all');
         setAll(offscreenDiv, {
             position: 'fixed',
             left: '-9999999px',
             top: '0'
         });
-        set$3(offscreenDiv, body.innerHTML);
+        set$4(offscreenDiv, body.innerHTML);
         cleanupBogusElements(offscreenDiv);
         cleanupInputNames(offscreenDiv);
         // Append the wrapper element so that the browser will evaluate styles when getting the `innerText`
@@ -14532,7 +15304,7 @@
             content = editor.serializer.serialize(body, args);
         }
         else {
-            content = trimEmptyContents(editor, editor.serializer.serialize(body, args));
+            content = trimEmptyContents(getForcedRootBlock(editor), editor.serializer.serialize(body, args));
         }
         // Trim if not using a whitespace preserve format/element
         const shouldTrim = args.format !== 'text' && !isWsPreserveElement(SugarElement.fromDom(body));
@@ -14721,13 +15493,11 @@
             const handlers = {
                 // #text
                 3: (node) => {
-                    var _a;
-                    writer.text((_a = node.value) !== null && _a !== void 0 ? _a : '', node.raw);
+                    writer.text(node.value ?? '', node.raw);
                 },
                 // #comment
                 8: (node) => {
-                    var _a;
-                    writer.comment((_a = node.value) !== null && _a !== void 0 ? _a : '');
+                    writer.comment(node.value ?? '');
                 },
                 // Processing instruction
                 7: (node) => {
@@ -14735,13 +15505,11 @@
                 },
                 // Doctype
                 10: (node) => {
-                    var _a;
-                    writer.doctype((_a = node.value) !== null && _a !== void 0 ? _a : '');
+                    writer.doctype(node.value ?? '');
                 },
                 // CDATA
                 4: (node) => {
-                    var _a;
-                    writer.cdata((_a = node.value) !== null && _a !== void 0 ? _a : '');
+                    writer.cdata(node.value ?? '');
                 },
                 // Document fragment
                 11: (node) => {
@@ -14755,7 +15523,6 @@
             };
             writer.reset();
             const walk = (node) => {
-                var _a;
                 const handler = handlers[node.type];
                 if (!handler) {
                     const name = node.name;
@@ -14800,7 +15567,7 @@
                                 // Pre and textarea elements treat the first newline character as optional and will omit it. As such, if the content starts
                                 // with a newline we need to add in an additional newline to prevent the current newline in the value being treated as optional
                                 // See https://html.spec.whatwg.org/multipage/syntax.html#element-restrictions
-                                if ((name === 'pre' || name === 'textarea') && child.type === 3 && ((_a = child.value) === null || _a === void 0 ? void 0 : _a[0]) === '\n') {
+                                if ((name === 'pre' || name === 'textarea') && child.type === 3 && child.value?.[0] === '\n') {
                                     writer.text('\n', true);
                                 }
                                 do {
@@ -14878,9 +15645,8 @@
         const nodeStyleProps = getStyleProps(dom, node);
         const parentNodeStyleProps = getStyleProps(dom, parentNode);
         const valueMismatch = (prop) => {
-            var _a, _b;
-            const nodeValue = (_a = dom.getStyle(node, prop)) !== null && _a !== void 0 ? _a : '';
-            const parentValue = (_b = dom.getStyle(parentNode, prop)) !== null && _b !== void 0 ? _b : '';
+            const nodeValue = dom.getStyle(node, prop) ?? '';
+            const parentValue = dom.getStyle(parentNode, prop) ?? '';
             return isNotEmpty(nodeValue) && isNotEmpty(parentValue) && nodeValue !== parentValue;
         };
         return exists(nodeStyleProps, (nodeStyleProp) => {
@@ -14908,7 +15674,7 @@
         return isText$b(container) && (container.data.length === 0 || isZwsp(container.data) && BookmarkManager.isBookmarkNode(container.parentNode));
     };
     const matchesElementPosition = (before, predicate) => (pos) => getChildNodeAtRelativeOffset(before ? 0 : -1, pos).filter(predicate).isSome();
-    const isImageBlock = (node) => isImg(node) && get$7(SugarElement.fromDom(node), 'display') === 'block';
+    const isImageBlock = (node) => isImg(node) && get$8(SugarElement.fromDom(node), 'display') === 'block';
     const isCefNode = (node) => isContentEditableFalse$a(node) && !isBogusAll(node);
     const isBeforeImageBlock = matchesElementPosition(true, isImageBlock);
     const isAfterImageBlock = matchesElementPosition(false, isImageBlock);
@@ -14918,6 +15684,8 @@
     const isAfterTable = matchesElementPosition(false, isTable$2);
     const isBeforeContentEditableFalse = matchesElementPosition(true, isCefNode);
     const isAfterContentEditableFalse = matchesElementPosition(false, isCefNode);
+    const isBeforeDetails = matchesElementPosition(true, isDetails);
+    const isAfterDetails = matchesElementPosition(false, isDetails);
 
     const dropLast = (xs) => xs.slice(0, -1);
     const parentsUntil = (start, root, predicate) => {
@@ -14934,8 +15702,8 @@
     const parentsAndSelf = (start, root) => [start].concat(parents(start, root));
 
     const navigateIgnoreEmptyTextNodes = (forward, root, from) => navigateIgnore(forward, root, from, isEmptyText);
-    const isBlock$1 = (schema) => (el) => schema.isBlock(name(el));
-    const getClosestBlock$1 = (root, pos, schema) => find$2(parentsAndSelf(SugarElement.fromDom(pos.container()), root), isBlock$1(schema));
+    const isBlock$2 = (schema) => (el) => schema.isBlock(name(el));
+    const getClosestBlock$1 = (root, pos, schema) => find$2(parentsAndSelf(SugarElement.fromDom(pos.container()), root), isBlock$2(schema));
     const isAtBeforeAfterBlockBoundary = (forward, root, pos, schema) => navigateIgnoreEmptyTextNodes(forward, root.dom, pos)
         .forall((newPos) => getClosestBlock$1(root, pos, schema).fold(() => !isInSameBlock(newPos, pos, root.dom), (fromBlock) => !isInSameBlock(newPos, pos, root.dom) && contains(fromBlock, SugarElement.fromDom(newPos.container()))));
     const isAtBlockBoundary = (forward, root, pos, schema) => getClosestBlock$1(root, pos, schema).fold(() => navigateIgnoreEmptyTextNodes(forward, root.dom, pos).forall((newPos) => !isInSameBlock(newPos, pos, root.dom)), (parent) => navigateIgnoreEmptyTextNodes(forward, parent.dom, pos).isNone());
@@ -14944,14 +15712,14 @@
     const isBeforeBlock = curry(isAtBeforeAfterBlockBoundary, false);
     const isAfterBlock = curry(isAtBeforeAfterBlockBoundary, true);
 
-    const isBr$1 = (pos) => getElementFromPosition(pos).exists(isBr$5);
+    const isBr$2 = (pos) => getElementFromPosition(pos).exists(isBr$6);
     const findBr = (forward, root, pos, schema) => {
         const parentBlocks = filter$5(parentsAndSelf(SugarElement.fromDom(pos.container()), root), (el) => schema.isBlock(name(el)));
         const scope = head(parentBlocks).getOr(root);
-        return fromPosition(forward, scope.dom, pos).filter(isBr$1);
+        return fromPosition(forward, scope.dom, pos).filter(isBr$2);
     };
-    const isBeforeBr$1 = (root, pos, schema) => getElementFromPosition(pos).exists(isBr$5) || findBr(true, root, pos, schema).isSome();
-    const isAfterBr = (root, pos, schema) => getElementFromPrevPosition(pos).exists(isBr$5) || findBr(false, root, pos, schema).isSome();
+    const isBeforeBr$1 = (root, pos, schema) => getElementFromPosition(pos).exists(isBr$6) || findBr(true, root, pos, schema).isSome();
+    const isAfterBr = (root, pos, schema) => getElementFromPrevPosition(pos).exists(isBr$6) || findBr(false, root, pos, schema).isSome();
     const findPreviousBr = curry(findBr, false);
     const findNextBr = curry(findBr, true);
 
@@ -14978,8 +15746,8 @@
     };
     const isPreValue = (value) => contains$2(['pre', 'pre-wrap'], value);
     const isInPre = (pos) => getElementFromPosition(pos)
-        .bind((elm) => closest$4(elm, isElement$7))
-        .exists((elm) => isPreValue(get$7(elm, 'white-space')));
+        .bind((elm) => closest$5(elm, isElement$8))
+        .exists((elm) => isPreValue(get$8(elm, 'white-space')));
     const isAtBeginningOfBody = (root, pos) => prevPosition(root.dom, pos).isNone();
     const isAtEndOfBody = (root, pos) => nextPosition(root.dom, pos).isNone();
     const isAtLineBoundary = (root, pos, schema) => (isAtBeginningOfBody(root, pos) ||
@@ -15128,7 +15896,7 @@
             return;
         }
         const elm = SugarElement.fromDom(node);
-        const root = ancestor$4(elm, (el) => schema.isBlock(name(el))).getOr(elm);
+        const root = ancestor$5(elm, (el) => schema.isBlock(name(el))).getOr(elm);
         // Get the whitespace
         const whitespace = node.data.slice(offset, offset + count);
         // Determine if we're at the end or start of the content
@@ -15211,13 +15979,13 @@
         });
     };
     const eqRawNode = (rawNode) => (elm) => elm.dom === rawNode;
-    const isBlock = (editor, elm) => elm && has$2(editor.schema.getBlockElements(), name(elm));
+    const isBlock$1 = (editor, elm) => elm && has$2(editor.schema.getBlockElements(), name(elm));
     const paddEmptyBlock = (schema, elm, preserveEmptyCaret) => {
-        if (isEmpty$2(schema, elm)) {
+        if (isEmpty$4(schema, elm)) {
             const br = SugarElement.fromHtml('<br data-mce-bogus="1">');
             // Remove all bogus elements except caret
             if (preserveEmptyCaret) {
-                each$e(children$1(elm), (node) => {
+                each$e(children$2(elm), (node) => {
                     if (!isEmptyCaretFormatElement(node)) {
                         remove$8(node);
                     }
@@ -15258,7 +16026,7 @@
     const deleteElement$2 = (editor, forward, elm, moveCaret = true, preserveEmptyCaret = false) => {
         // Existing delete logic
         const afterDeletePos = findCaretPosOutsideElmAfterDelete(forward, editor.getBody(), elm.dom);
-        const parentBlock = ancestor$4(elm, curry(isBlock, editor), eqRawNode(editor.getBody()));
+        const parentBlock = ancestor$5(elm, curry(isBlock$1, editor), eqRawNode(editor.getBody()));
         const normalizedAfterDeletePos = deleteNormalized(elm, afterDeletePos, editor.schema, isInlineElement(editor, elm));
         if (editor.dom.isEmpty(editor.getBody())) {
             editor.setContent('');
@@ -15280,10 +16048,10 @@
     const strongRtl = /[\u0591-\u07FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
     const hasStrongRtl = (text) => strongRtl.test(text);
 
-    const isInlineTarget = (editor, elm) => is$1(SugarElement.fromDom(elm), getInlineBoundarySelector(editor))
+    const isInlineTarget = (editor, elm) => is$2(SugarElement.fromDom(elm), getInlineBoundarySelector(editor))
         && !isTransparentBlock(editor.schema, elm)
         && editor.dom.isEditable(elm);
-    const isRtl = (element) => { var _a; return DOMUtils.DOM.getStyle(element, 'direction', true) === 'rtl' || hasStrongRtl((_a = element.textContent) !== null && _a !== void 0 ? _a : ''); };
+    const isRtl = (element) => DOMUtils.DOM.getStyle(element, 'direction', true) === 'rtl' || hasStrongRtl(element.textContent ?? '');
     const findInlineParents = (isInlineTarget, rootNode, pos) => filter$5(DOMUtils.DOM.getParents(pos.container(), '*', rootNode), isInlineTarget);
     const findRootInline = (isInlineTarget, rootNode, pos) => {
         const parents = findInlineParents(isInlineTarget, rootNode, pos);
@@ -15341,11 +16109,11 @@
     };
     const execNativeDeleteCommand = (editor) => execCommandIgnoreInputEvents(editor, 'Delete');
     const execNativeForwardDeleteCommand = (editor) => execCommandIgnoreInputEvents(editor, 'ForwardDelete');
-    const isBeforeRoot = (rootNode) => (elm) => is$3(parent(elm), rootNode, eq);
-    const isTextBlockOrListItem = (element) => isTextBlock$2(element) || isListItem$1(element);
+    const isBeforeRoot = (rootNode) => (elm) => is$4(parent(elm), rootNode, eq);
+    const isTextBlockOrListItem = (element) => isTextBlock$3(element) || isListItem$2(element);
     const getParentBlock$2 = (rootNode, elm) => {
         if (contains(rootNode, elm)) {
-            return closest$4(elm, isTextBlockOrListItem, isBeforeRoot(rootNode));
+            return closest$5(elm, isTextBlockOrListItem, isBeforeRoot(rootNode));
         }
         else {
             return Optional.none();
@@ -15372,16 +16140,15 @@
         return child.bind(freefallRtl).orThunk(() => Optional.some(root));
     };
     const deleteRangeContents = (editor, rng, root, moveSelection = true) => {
-        var _a;
         rng.deleteContents();
         // Pad the last block node
         const lastNode = freefallRtl(root).getOr(root);
-        const lastBlock = SugarElement.fromDom((_a = editor.dom.getParent(lastNode.dom, editor.dom.isBlock)) !== null && _a !== void 0 ? _a : root.dom);
+        const lastBlock = SugarElement.fromDom(editor.dom.getParent(lastNode.dom, editor.dom.isBlock) ?? root.dom);
         // If the block is the editor body then we need to insert the root block as well
         if (lastBlock.dom === editor.getBody()) {
             paddEmptyBody(editor, moveSelection);
         }
-        else if (isEmpty$2(editor.schema, lastBlock, { checkRootAsContent: false })) {
+        else if (isEmpty$4(editor.schema, lastBlock, { checkRootAsContent: false })) {
             fillWithPaddingBr(lastBlock);
             if (moveSelection) {
                 editor.selection.setCursorLocation(lastBlock.dom, 0);
@@ -15389,9 +16156,9 @@
         }
         // Clean up any additional leftover nodes. If the last block wasn't a direct child, then we also need to clean up siblings
         if (!eq(root, lastBlock)) {
-            const additionalCleanupNodes = is$3(parent(lastBlock), root) ? [] : siblings(lastBlock);
-            each$e(additionalCleanupNodes.concat(children$1(root)), (node) => {
-                if (!eq(node, lastBlock) && !contains(node, lastBlock) && isEmpty$2(editor.schema, node)) {
+            const additionalCleanupNodes = is$4(parent(lastBlock), root) ? [] : siblings(lastBlock);
+            each$e(additionalCleanupNodes.concat(children$2(root)), (node) => {
+                if (!eq(node, lastBlock) && !contains(node, lastBlock) && isEmpty$4(editor.schema, node)) {
                     remove$8(node);
                 }
             });
@@ -15450,7 +16217,7 @@
         { partialTable: ['cells', 'outsideDetails'] },
         { multiTable: ['startTableCells', 'endTableCells', 'betweenRng'] },
     ]);
-    const getClosestCell$1 = (container, isRoot) => closest$3(SugarElement.fromDom(container), 'td,th', isRoot);
+    const getClosestCell$1 = (container, isRoot) => closest$4(SugarElement.fromDom(container), 'td,th', isRoot);
     const isExpandedCellRng = (cellRng) => !eq(cellRng.start, cellRng.end);
     const getTableFromCellRng = (cellRng, isRoot) => getClosestTable(cellRng.start, isRoot)
         .bind((startParentTable) => getClosestTable(cellRng.end, isRoot)
@@ -15594,7 +16361,7 @@
     const collapseAndRestoreCellSelection = (editor) => {
         const selectedCells = getCellsFromEditor(editor);
         const selectedNode = SugarElement.fromDom(editor.selection.getNode());
-        if (isTableCell$3(selectedNode.dom) && isEmpty$2(editor.schema, selectedNode)) {
+        if (isTableCell$3(selectedNode.dom) && isEmpty$4(editor.schema, selectedNode)) {
             editor.selection.setCursorLocation(selectedNode.dom, 0);
         }
         else {
@@ -15603,7 +16370,7 @@
         // Restore the data-mce-selected attribute if multiple cells were selected, as if it was a cef element
         // then selection overrides would remove it as it was using an offscreen selection clone.
         if (selectedCells.length > 1 && exists(selectedCells, (cell) => eq(cell, selectedNode))) {
-            set$4(selectedNode, 'data-mce-selected', '1');
+            set$5(selectedNode, 'data-mce-selected', '1');
         }
     };
     /*
@@ -15622,7 +16389,7 @@
              */
             const outsideBlock = getOutsideBlock(editor, isStartInTable ? rng.endContainer : rng.startContainer);
             rng.deleteContents();
-            handleEmptyBlock(editor, isStartInTable, outsideBlock.filter(curry(isEmpty$2, editor.schema)));
+            handleEmptyBlock(editor, isStartInTable, outsideBlock.filter(curry(isEmpty$4, editor.schema)));
             /*
              * The only time we can have only part of the cell contents selected is when part of the selection
              * is outside the table (otherwise we use the Darwin fake selection, which always selects entire cells),
@@ -15632,7 +16399,7 @@
              */
             const endPointCell = isStartInTable ? cells[0] : cells[cells.length - 1];
             deleteContentInsideCell(editor, endPointCell, editorRng, isStartInTable);
-            if (!isEmpty$2(editor.schema, endPointCell)) {
+            if (!isEmpty$4(editor.schema, endPointCell)) {
                 return Optional.some(isStartInTable ? cells.slice(1) : cells.slice(0, -1));
             }
             else {
@@ -15654,8 +16421,8 @@
         deleteContentInsideCell(editor, startCell, rng, true);
         deleteContentInsideCell(editor, endCell, rng, false);
         // Only clean empty cells, the first and last cells have the potential to still have content
-        const startTableCellsToClean = isEmpty$2(editor.schema, startCell) ? startTableCells : startTableCells.slice(1);
-        const endTableCellsToClean = isEmpty$2(editor.schema, endCell) ? endTableCells : endTableCells.slice(0, -1);
+        const startTableCellsToClean = isEmpty$4(editor.schema, startCell) ? startTableCells : startTableCells.slice(1);
+        const endTableCellsToClean = isEmpty$4(editor.schema, endCell) ? endTableCells : endTableCells.slice(0, -1);
         cleanCells(startTableCellsToClean.concat(endTableCellsToClean));
         // Delete all content in between the start table and end table
         betweenRng.deleteContents();
@@ -15671,7 +16438,7 @@
         .bind((action) => action.fold(curry(deleteCellContents, editor), curry(deleteTableElement, editor), curry(emptySingleTableCells, editor), curry(emptyMultiTableCells, editor)));
     const deleteCaptionRange = (editor, caption) => emptyElement(editor, caption);
     const deleteTableRange = (editor, rootElm, rng, startElm) => getParentCaption(rootElm, startElm).fold(() => deleteCellRange(editor, rootElm, rng), (caption) => deleteCaptionRange(editor, caption));
-    const deleteRange$3 = (editor, startElm, selectedCells) => {
+    const deleteRange$4 = (editor, startElm, selectedCells) => {
         const rootNode = SugarElement.fromDom(editor.getBody());
         const rng = editor.selection.getRng();
         return selectedCells.length !== 0 ?
@@ -15702,13 +16469,13 @@
         validateCaretCaption(rootElm, fromCaption, to));
     const deleteCaretCells = (editor, forward, rootElm, startElm) => {
         const from = CaretPosition.fromRangeStart(editor.selection.getRng());
-        return getParentCell(rootElm, startElm).bind((fromCell) => isEmpty$2(editor.schema, fromCell, { checkRootAsContent: false }) ?
+        return getParentCell(rootElm, startElm).bind((fromCell) => isEmpty$4(editor.schema, fromCell, { checkRootAsContent: false }) ?
             emptyElement(editor, fromCell) :
             deleteBetweenCells(editor, rootElm, forward, fromCell, from));
     };
     const deleteCaretCaption = (editor, forward, rootElm, fromCaption) => {
         const from = CaretPosition.fromRangeStart(editor.selection.getRng());
-        return isEmpty$2(editor.schema, fromCaption) ?
+        return isEmpty$4(editor.schema, fromCaption) ?
             emptyElement(editor, fromCaption) :
             deleteCaretInsideCaption(editor, rootElm, forward, fromCaption, from);
     };
@@ -15723,12 +16490,12 @@
         return getParentCaption(rootElm, startElm).fold(() => deleteCaretCells(editor, forward, rootElm, startElm)
             .orThunk(() => someIf(isBeforeOrAfterTable(editor, forward), noop)), (fromCaption) => deleteCaretCaption(editor, forward, rootElm, fromCaption));
     };
-    const backspaceDelete$b = (editor, forward) => {
+    const backspaceDelete$d = (editor, forward) => {
         const startElm = SugarElement.fromDom(editor.selection.getStart(true));
         const cells = getCellsFromEditor(editor);
         return editor.selection.isCollapsed() && cells.length === 0 ?
             deleteCaret$3(editor, forward, startElm) :
-            deleteRange$3(editor, startElm, cells);
+            deleteRange$4(editor, startElm, cells);
     };
 
     const getContentEditableRoot$1 = (root, node) => {
@@ -15825,7 +16592,7 @@
                 }
                 return true;
             };
-            if (isElement$6(node1) && isElement$6(node2)) {
+            if (isElement$7(node1) && isElement$7(node2)) {
                 // Attribs are not the same
                 if (!compareObjects(getAttribs(node1), getAttribs(node2))) {
                     return false;
@@ -15842,872 +16609,6 @@
             compare,
             isAttributeInternal
         };
-    };
-
-    const isHeading = (node) => ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.name);
-    const isSummary = (node) => node.name === 'summary';
-
-    const traverse = (root, fn) => {
-        let node = root;
-        while ((node = node.walk())) {
-            fn(node);
-        }
-    };
-    // Test a single node against the current filters, and add it to any match lists if necessary
-    const matchNode$1 = (nodeFilters, attributeFilters, node, matches) => {
-        const name = node.name;
-        // Match node filters
-        for (let ni = 0, nl = nodeFilters.length; ni < nl; ni++) {
-            const filter = nodeFilters[ni];
-            if (filter.name === name) {
-                const match = matches.nodes[name];
-                if (match) {
-                    match.nodes.push(node);
-                }
-                else {
-                    matches.nodes[name] = { filter, nodes: [node] };
-                }
-            }
-        }
-        // Match attribute filters
-        if (node.attributes) {
-            for (let ai = 0, al = attributeFilters.length; ai < al; ai++) {
-                const filter = attributeFilters[ai];
-                const attrName = filter.name;
-                if (attrName in node.attributes.map) {
-                    const match = matches.attributes[attrName];
-                    if (match) {
-                        match.nodes.push(node);
-                    }
-                    else {
-                        matches.attributes[attrName] = { filter, nodes: [node] };
-                    }
-                }
-            }
-        }
-    };
-    const findMatchingNodes = (nodeFilters, attributeFilters, node) => {
-        const matches = { nodes: {}, attributes: {} };
-        if (node.firstChild) {
-            traverse(node, (childNode) => {
-                matchNode$1(nodeFilters, attributeFilters, childNode, matches);
-            });
-        }
-        return matches;
-    };
-    // Run all necessary node filters and attribute filters, based on a match set
-    const runFilters = (matches, args) => {
-        const run = (matchRecord, filteringAttributes) => {
-            each$d(matchRecord, (match) => {
-                // in theory we don't need to copy the array, it was created purely for this filtering, but the method is exported so we can't guarantee that
-                const nodes = from(match.nodes);
-                each$e(match.filter.callbacks, (callback) => {
-                    // very very carefully mutate the nodes array based on whether the filter still matches them
-                    for (let i = nodes.length - 1; i >= 0; i--) {
-                        const node = nodes[i];
-                        // Remove already removed children, and nodes that no longer match the filter
-                        const valueMatches = filteringAttributes ? node.attr(match.filter.name) !== undefined : node.name === match.filter.name;
-                        if (!valueMatches || isNullable(node.parent)) {
-                            nodes.splice(i, 1);
-                        }
-                    }
-                    if (nodes.length > 0) {
-                        callback(nodes, match.filter.name, args);
-                    }
-                });
-            });
-        };
-        run(matches.nodes, false);
-        run(matches.attributes, true);
-    };
-    const filter$1 = (nodeFilters, attributeFilters, node, args = {}) => {
-        const matches = findMatchingNodes(nodeFilters, attributeFilters, node);
-        runFilters(matches, args);
-    };
-
-    const paddEmptyNode = (settings, args, isBlock, node) => {
-        const brPreferred = settings.pad_empty_with_br || args.insert;
-        if (brPreferred && isBlock(node)) {
-            const astNode = new AstNode('br', 1);
-            if (args.insert) {
-                astNode.attr('data-mce-bogus', '1');
-            }
-            node.empty().append(astNode);
-        }
-        else {
-            node.empty().append(new AstNode('#text', 3)).value = nbsp;
-        }
-    };
-    const isPaddedWithNbsp = (node) => { var _a; return hasOnlyChild(node, '#text') && ((_a = node === null || node === void 0 ? void 0 : node.firstChild) === null || _a === void 0 ? void 0 : _a.value) === nbsp; };
-    const hasOnlyChild = (node, name) => {
-        const firstChild = node === null || node === void 0 ? void 0 : node.firstChild;
-        return isNonNullable(firstChild) && firstChild === node.lastChild && firstChild.name === name;
-    };
-    const isPadded = (schema, node) => {
-        const rule = schema.getElementRule(node.name);
-        return (rule === null || rule === void 0 ? void 0 : rule.paddEmpty) === true;
-    };
-    const isEmpty = (schema, nonEmptyElements, whitespaceElements, node) => node.isEmpty(nonEmptyElements, whitespaceElements, (node) => isPadded(schema, node));
-    const isLineBreakNode = (node, isBlock) => isNonNullable(node) && (isBlock(node) || node.name === 'br');
-    const findClosestEditingHost = (scope) => {
-        let editableNode;
-        for (let node = scope; node; node = node.parent) {
-            const contentEditable = node.attr('contenteditable');
-            if (contentEditable === 'false') {
-                break;
-            }
-            else if (contentEditable === 'true') {
-                editableNode = node;
-            }
-        }
-        return Optional.from(editableNode);
-    };
-
-    const removeOrUnwrapInvalidNode = (node, schema, originalNodeParent = node.parent) => {
-        if (schema.getSpecialElements()[node.name]) {
-            node.empty().remove();
-        }
-        else {
-            // are the children of `node` valid children of the top level parent?
-            // if not, remove or unwrap them too
-            const children = node.children();
-            for (const childNode of children) {
-                if (originalNodeParent && !schema.isValidChild(originalNodeParent.name, childNode.name)) {
-                    removeOrUnwrapInvalidNode(childNode, schema, originalNodeParent);
-                }
-            }
-            node.unwrap();
-        }
-    };
-    const cleanInvalidNodes = (nodes, schema, rootNode, onCreate = noop) => {
-        const textBlockElements = schema.getTextBlockElements();
-        const nonEmptyElements = schema.getNonEmptyElements();
-        const whitespaceElements = schema.getWhitespaceElements();
-        const nonSplittableElements = Tools.makeMap('tr,td,th,tbody,thead,tfoot,table,summary');
-        const fixed = new Set();
-        const isSplittableElement = (node) => node !== rootNode && !nonSplittableElements[node.name];
-        for (let ni = 0; ni < nodes.length; ni++) {
-            const node = nodes[ni];
-            let parent;
-            let newParent;
-            let tempNode;
-            // Don't bother if it's detached from the tree
-            if (!node.parent || fixed.has(node)) {
-                continue;
-            }
-            // If the invalid element is a text block, and the text block is within a parent LI element
-            // Then unwrap the first text block and convert other sibling text blocks to LI elements similar to Word/Open Office
-            if (textBlockElements[node.name] && node.parent.name === 'li') {
-                // Move sibling text blocks after LI element
-                let sibling = node.next;
-                while (sibling) {
-                    if (textBlockElements[sibling.name]) {
-                        sibling.name = 'li';
-                        fixed.add(sibling);
-                        node.parent.insert(sibling, node.parent);
-                    }
-                    else {
-                        break;
-                    }
-                    sibling = sibling.next;
-                }
-                // Unwrap current text block
-                node.unwrap();
-                continue;
-            }
-            // Get list of all parent nodes until we find a valid parent to stick the child into
-            const parents = [node];
-            for (parent = node.parent; parent && !schema.isValidChild(parent.name, node.name) && isSplittableElement(parent); parent = parent.parent) {
-                parents.push(parent);
-            }
-            // Found a suitable parent
-            if (parent && parents.length > 1) {
-                // If the node is a valid child of the parent, then try to move it. Otherwise unwrap it
-                if (!isInvalid(schema, node, parent)) {
-                    // Reverse the array since it makes looping easier
-                    parents.reverse();
-                    // Clone the related parent and insert that after the moved node
-                    newParent = parents[0].clone();
-                    onCreate(newParent);
-                    // Start cloning and moving children on the left side of the target node
-                    let currentNode = newParent;
-                    for (let i = 0; i < parents.length - 1; i++) {
-                        if (schema.isValidChild(currentNode.name, parents[i].name) && i > 0) {
-                            tempNode = parents[i].clone();
-                            onCreate(tempNode);
-                            currentNode.append(tempNode);
-                        }
-                        else {
-                            tempNode = currentNode;
-                        }
-                        for (let childNode = parents[i].firstChild; childNode && childNode !== parents[i + 1];) {
-                            const nextNode = childNode.next;
-                            tempNode.append(childNode);
-                            childNode = nextNode;
-                        }
-                        currentNode = tempNode;
-                    }
-                    if (!isEmpty(schema, nonEmptyElements, whitespaceElements, newParent)) {
-                        parent.insert(newParent, parents[0], true);
-                        parent.insert(node, newParent);
-                    }
-                    else {
-                        parent.insert(node, parents[0], true);
-                    }
-                    // Check if the element is empty by looking through its contents, with special treatment for <p><br /></p>
-                    parent = parents[0];
-                    if (isEmpty(schema, nonEmptyElements, whitespaceElements, parent) || hasOnlyChild(parent, 'br')) {
-                        parent.empty().remove();
-                    }
-                }
-                else {
-                    removeOrUnwrapInvalidNode(node, schema);
-                }
-            }
-            else if (node.parent) {
-                // If it's an LI try to find a UL/OL for it or wrap it
-                if (node.name === 'li') {
-                    let sibling = node.prev;
-                    if (sibling && (sibling.name === 'ul' || sibling.name === 'ol')) {
-                        sibling.append(node);
-                        continue;
-                    }
-                    sibling = node.next;
-                    if (sibling && (sibling.name === 'ul' || sibling.name === 'ol') && sibling.firstChild) {
-                        sibling.insert(node, sibling.firstChild, true);
-                        continue;
-                    }
-                    const wrapper = new AstNode('ul', 1);
-                    onCreate(wrapper);
-                    node.wrap(wrapper);
-                    continue;
-                }
-                // Try wrapping the element in a DIV
-                if (schema.isValidChild(node.parent.name, 'div') && schema.isValidChild('div', node.name)) {
-                    const wrapper = new AstNode('div', 1);
-                    onCreate(wrapper);
-                    node.wrap(wrapper);
-                }
-                else {
-                    // We failed wrapping it, remove or unwrap it
-                    removeOrUnwrapInvalidNode(node, schema);
-                }
-            }
-        }
-    };
-    const hasClosest = (node, parentName) => {
-        let tempNode = node;
-        while (tempNode) {
-            if (tempNode.name === parentName) {
-                return true;
-            }
-            tempNode = tempNode.parent;
-        }
-        return false;
-    };
-    // The `parent` parameter of `isInvalid` function represents the closest valid parent
-    // under which the `node` is intended to be moved.
-    const isInvalid = (schema, node, parent = node.parent) => {
-        if (!parent) {
-            return false;
-        }
-        // Check if the node is a valid child of the parent node. If the child is
-        // unknown we don't collect it since it's probably a custom element
-        if (schema.children[node.name] && !schema.isValidChild(parent.name, node.name)) {
-            return true;
-        }
-        // Anchors are a special case and cannot be nested
-        if (node.name === 'a' && hasClosest(parent, 'a')) {
-            return true;
-        }
-        // heading element is valid if it is the only one child of summary
-        if (isSummary(parent) && isHeading(node)) {
-            return !((parent === null || parent === void 0 ? void 0 : parent.firstChild) === node && (parent === null || parent === void 0 ? void 0 : parent.lastChild) === node);
-        }
-        return false;
-    };
-
-    const createRange = (sc, so, ec, eo) => {
-        const rng = document.createRange();
-        rng.setStart(sc, so);
-        rng.setEnd(ec, eo);
-        return rng;
-    };
-    // If you triple click a paragraph in this case:
-    //   <blockquote><p>a</p></blockquote><p>b</p>
-    // It would become this range in webkit:
-    //   <blockquote><p>[a</p></blockquote><p>]b</p>
-    // We would want it to be:
-    //   <blockquote><p>[a]</p></blockquote><p>b</p>
-    // Since it would otherwise produces spans out of thin air on insertContent for example.
-    const normalizeBlockSelectionRange = (rng) => {
-        const startPos = CaretPosition.fromRangeStart(rng);
-        const endPos = CaretPosition.fromRangeEnd(rng);
-        const rootNode = rng.commonAncestorContainer;
-        return fromPosition(false, rootNode, endPos)
-            .map((newEndPos) => {
-            if (!isInSameBlock(startPos, endPos, rootNode) && isInSameBlock(startPos, newEndPos, rootNode)) {
-                return createRange(startPos.container(), startPos.offset(), newEndPos.container(), newEndPos.offset());
-            }
-            else {
-                return rng;
-            }
-        }).getOr(rng);
-    };
-    const normalize = (rng) => rng.collapsed ? rng : normalizeBlockSelectionRange(rng);
-
-    /**
-     * Handles inserts of lists into the editor instance.
-     *
-     * @class tinymce.InsertList
-     * @private
-     */
-    const hasOnlyOneChild$1 = (node) => {
-        return isNonNullable(node.firstChild) && node.firstChild === node.lastChild;
-    };
-    const isPaddingNode = (node) => {
-        return node.name === 'br' || node.value === nbsp;
-    };
-    const isPaddedEmptyBlock = (schema, node) => {
-        const blockElements = schema.getBlockElements();
-        return blockElements[node.name] && hasOnlyOneChild$1(node) && isPaddingNode(node.firstChild);
-    };
-    const isEmptyFragmentElement = (schema, node) => {
-        const nonEmptyElements = schema.getNonEmptyElements();
-        return isNonNullable(node) && (node.isEmpty(nonEmptyElements) || isPaddedEmptyBlock(schema, node));
-    };
-    const isListFragment = (schema, fragment) => {
-        let firstChild = fragment.firstChild;
-        let lastChild = fragment.lastChild;
-        // Skip meta since it's likely <meta><ul>..</ul>
-        if (firstChild && firstChild.name === 'meta') {
-            firstChild = firstChild.next;
-        }
-        // Skip mce_marker since it's likely <ul>..</ul><span id="mce_marker"></span>
-        if (lastChild && lastChild.attr('id') === 'mce_marker') {
-            lastChild = lastChild.prev;
-        }
-        // Skip last child if it's an empty block
-        if (isEmptyFragmentElement(schema, lastChild)) {
-            lastChild = lastChild === null || lastChild === void 0 ? void 0 : lastChild.prev;
-        }
-        if (!firstChild || firstChild !== lastChild) {
-            return false;
-        }
-        return firstChild.name === 'ul' || firstChild.name === 'ol';
-    };
-    const cleanupDomFragment = (domFragment) => {
-        var _a, _b;
-        const firstChild = domFragment.firstChild;
-        const lastChild = domFragment.lastChild;
-        // TODO: remove the meta tag from paste logic
-        if (firstChild && firstChild.nodeName === 'META') {
-            (_a = firstChild.parentNode) === null || _a === void 0 ? void 0 : _a.removeChild(firstChild);
-        }
-        if (lastChild && lastChild.id === 'mce_marker') {
-            (_b = lastChild.parentNode) === null || _b === void 0 ? void 0 : _b.removeChild(lastChild);
-        }
-        return domFragment;
-    };
-    const toDomFragment = (dom, serializer, fragment) => {
-        const html = serializer.serialize(fragment);
-        const domFragment = dom.createFragment(html);
-        return cleanupDomFragment(domFragment);
-    };
-    const listItems = (elm) => {
-        var _a;
-        return filter$5((_a = elm === null || elm === void 0 ? void 0 : elm.childNodes) !== null && _a !== void 0 ? _a : [], (child) => {
-            return child.nodeName === 'LI';
-        });
-    };
-    const isPadding = (node) => {
-        return node.data === nbsp || isBr$6(node);
-    };
-    const isListItemPadded = (node) => {
-        return isNonNullable(node === null || node === void 0 ? void 0 : node.firstChild) && node.firstChild === node.lastChild && isPadding(node.firstChild);
-    };
-    const isEmptyOrPadded = (elm) => {
-        return !elm.firstChild || isListItemPadded(elm);
-    };
-    const trimListItems = (elms) => {
-        return elms.length > 0 && isEmptyOrPadded(elms[elms.length - 1]) ? elms.slice(0, -1) : elms;
-    };
-    const getParentLi = (dom, node) => {
-        const parentBlock = dom.getParent(node, dom.isBlock);
-        return parentBlock && parentBlock.nodeName === 'LI' ? parentBlock : null;
-    };
-    const isParentBlockLi = (dom, node) => {
-        return !!getParentLi(dom, node);
-    };
-    const getSplit = (parentNode, rng) => {
-        const beforeRng = rng.cloneRange();
-        const afterRng = rng.cloneRange();
-        beforeRng.setStartBefore(parentNode);
-        afterRng.setEndAfter(parentNode);
-        return [
-            beforeRng.cloneContents(),
-            afterRng.cloneContents()
-        ];
-    };
-    const findFirstIn = (node, rootNode) => {
-        const caretPos = CaretPosition.before(node);
-        const caretWalker = CaretWalker(rootNode);
-        const newCaretPos = caretWalker.next(caretPos);
-        return newCaretPos ? newCaretPos.toRange() : null;
-    };
-    const findLastOf = (node, rootNode) => {
-        const caretPos = CaretPosition.after(node);
-        const caretWalker = CaretWalker(rootNode);
-        const newCaretPos = caretWalker.prev(caretPos);
-        return newCaretPos ? newCaretPos.toRange() : null;
-    };
-    const insertMiddle = (target, elms, rootNode, rng) => {
-        const parts = getSplit(target, rng);
-        const parentElm = target.parentNode;
-        if (parentElm) {
-            parentElm.insertBefore(parts[0], target);
-            Tools.each(elms, (li) => {
-                parentElm.insertBefore(li, target);
-            });
-            parentElm.insertBefore(parts[1], target);
-            parentElm.removeChild(target);
-        }
-        return findLastOf(elms[elms.length - 1], rootNode);
-    };
-    const insertBefore$2 = (target, elms, rootNode) => {
-        const parentElm = target.parentNode;
-        if (parentElm) {
-            Tools.each(elms, (elm) => {
-                parentElm.insertBefore(elm, target);
-            });
-        }
-        return findFirstIn(target, rootNode);
-    };
-    const insertAfter$2 = (target, elms, rootNode, dom) => {
-        dom.insertAfter(elms.reverse(), target);
-        return findLastOf(elms[0], rootNode);
-    };
-    const insertAtCaret$1 = (serializer, dom, rng, fragment) => {
-        const domFragment = toDomFragment(dom, serializer, fragment);
-        const liTarget = getParentLi(dom, rng.startContainer);
-        const liElms = trimListItems(listItems(domFragment.firstChild));
-        const BEGINNING = 1, END = 2;
-        const rootNode = dom.getRoot();
-        const isAt = (location) => {
-            const caretPos = CaretPosition.fromRangeStart(rng);
-            const caretWalker = CaretWalker(dom.getRoot());
-            const newPos = location === BEGINNING ? caretWalker.prev(caretPos) : caretWalker.next(caretPos);
-            const newPosNode = newPos === null || newPos === void 0 ? void 0 : newPos.getNode();
-            return newPosNode ? getParentLi(dom, newPosNode) !== liTarget : true;
-        };
-        if (!liTarget) {
-            return null;
-        }
-        else if (isAt(BEGINNING)) {
-            return insertBefore$2(liTarget, liElms, rootNode);
-        }
-        else if (isAt(END)) {
-            return insertAfter$2(liTarget, liElms, rootNode, dom);
-        }
-        else {
-            return insertMiddle(liTarget, liElms, rootNode, rng);
-        }
-    };
-
-    const mergeableWrappedElements = ['pre'];
-    const shouldPasteContentOnly = (dom, fragment, parentNode, root) => {
-        var _a;
-        const firstNode = fragment.firstChild;
-        const lastNode = fragment.lastChild;
-        const last = lastNode.attr('data-mce-type') === 'bookmark' ? lastNode.prev : lastNode;
-        const isPastingSingleElement = firstNode === last;
-        const isWrappedElement = contains$2(mergeableWrappedElements, firstNode.name);
-        if (isPastingSingleElement && isWrappedElement) {
-            const isContentEditable = firstNode.attr('contenteditable') !== 'false';
-            const isPastingInTheSameBlockTag = ((_a = dom.getParent(parentNode, dom.isBlock)) === null || _a === void 0 ? void 0 : _a.nodeName.toLowerCase()) === firstNode.name;
-            const isPastingInContentEditable = Optional.from(getContentEditableRoot$1(root, parentNode)).forall(isContentEditableTrue$3);
-            return isContentEditable && isPastingInTheSameBlockTag && isPastingInContentEditable;
-        }
-        else {
-            return false;
-        }
-    };
-    const isTableCell = isTableCell$3;
-    const isTableCellContentSelected = (dom, rng, cell) => {
-        if (isNonNullable(cell)) {
-            const endCell = dom.getParent(rng.endContainer, isTableCell);
-            return cell === endCell && hasAllContentsSelected(SugarElement.fromDom(cell), rng);
-        }
-        else {
-            return false;
-        }
-    };
-    const isEditableEmptyBlock = (dom, node) => {
-        if (dom.isBlock(node) && dom.isEditable(node)) {
-            const childNodes = node.childNodes;
-            return (childNodes.length === 1 && isBr$6(childNodes[0])) || childNodes.length === 0;
-        }
-        else {
-            return false;
-        }
-    };
-    const validInsertion = (editor, value, parentNode) => {
-        var _a;
-        // Should never insert content into bogus elements, since these can
-        // be resize handles or similar
-        if (parentNode.getAttribute('data-mce-bogus') === 'all') {
-            (_a = parentNode.parentNode) === null || _a === void 0 ? void 0 : _a.insertBefore(editor.dom.createFragment(value), parentNode);
-        }
-        else {
-            if (isEditableEmptyBlock(editor.dom, parentNode)) {
-                editor.dom.setHTML(parentNode, value);
-            }
-            else {
-                editor.selection.setContent(value, { no_events: true });
-            }
-        }
-    };
-    const trimBrsFromTableCell = (dom, elm, schema) => {
-        Optional.from(dom.getParent(elm, 'td,th')).map(SugarElement.fromDom).each((el) => trimBlockTrailingBr(el, schema));
-    };
-    // Remove children nodes that are exactly the same as a parent node - name, attributes, styles
-    const reduceInlineTextElements = (editor, merge) => {
-        const textInlineElements = editor.schema.getTextInlineElements();
-        const dom = editor.dom;
-        if (merge) {
-            const root = editor.getBody();
-            const elementUtils = ElementUtils(editor);
-            const fragmentSelector = '*[data-mce-fragment]';
-            const fragments = dom.select(fragmentSelector);
-            Tools.each(fragments, (node) => {
-                const isInline = (currentNode) => isNonNullable(textInlineElements[currentNode.nodeName.toLowerCase()]);
-                const hasOneChild = (currentNode) => currentNode.childNodes.length === 1;
-                const hasNoNonInheritableStyles = (currentNode) => !(hasNonInheritableStyles(dom, currentNode) || hasConditionalNonInheritableStyles(dom, currentNode));
-                if (hasNoNonInheritableStyles(node) && isInline(node) && hasOneChild(node)) {
-                    const styles = getStyleProps(dom, node);
-                    const isOverridden = (oldStyles, newStyles) => forall(oldStyles, (style) => contains$2(newStyles, style));
-                    const overriddenByAllChildren = (childNode) => hasOneChild(node) && dom.is(childNode, fragmentSelector) && isInline(childNode) &&
-                        (childNode.nodeName === node.nodeName && isOverridden(styles, getStyleProps(dom, childNode)) || overriddenByAllChildren(childNode.children[0]));
-                    const identicalToParent = (parentNode) => isNonNullable(parentNode) && parentNode !== root
-                        && (elementUtils.compare(node, parentNode) || identicalToParent(parentNode.parentElement));
-                    const conflictWithInsertedParent = (parentNode) => isNonNullable(parentNode) && parentNode !== root
-                        && dom.is(parentNode, fragmentSelector) && (hasStyleConflict(dom, node, parentNode) || conflictWithInsertedParent(parentNode.parentElement));
-                    if (overriddenByAllChildren(node.children[0]) || (identicalToParent(node.parentElement) && !conflictWithInsertedParent(node.parentElement))) {
-                        dom.remove(node, true);
-                    }
-                }
-            });
-        }
-    };
-    const markFragmentElements = (fragment) => {
-        let node = fragment;
-        while ((node = node.walk())) {
-            if (node.type === 1) {
-                node.attr('data-mce-fragment', '1');
-            }
-        }
-    };
-    const unmarkFragmentElements = (elm) => {
-        Tools.each(elm.getElementsByTagName('*'), (elm) => {
-            elm.removeAttribute('data-mce-fragment');
-        });
-    };
-    const isPartOfFragment = (node) => {
-        return !!node.getAttribute('data-mce-fragment');
-    };
-    const canHaveChildren = (editor, node) => {
-        return isNonNullable(node) && !editor.schema.getVoidElements()[node.nodeName];
-    };
-    const moveSelectionToMarker = (editor, marker) => {
-        var _a, _b, _c;
-        let nextRng;
-        const dom = editor.dom;
-        const selection = editor.selection;
-        if (!marker) {
-            return;
-        }
-        selection.scrollIntoView(marker);
-        // If marker is in cE=false then move selection to that element instead
-        const parentEditableElm = getContentEditableRoot$1(editor.getBody(), marker);
-        if (parentEditableElm && dom.getContentEditable(parentEditableElm) === 'false') {
-            dom.remove(marker);
-            selection.select(parentEditableElm);
-            return;
-        }
-        // Move selection before marker and remove it
-        let rng = dom.createRng();
-        // If previous sibling is a text node set the selection to the end of that node
-        const node = marker.previousSibling;
-        if (isText$b(node)) {
-            rng.setStart(node, (_b = (_a = node.nodeValue) === null || _a === void 0 ? void 0 : _a.length) !== null && _b !== void 0 ? _b : 0);
-            const node2 = marker.nextSibling;
-            if (isText$b(node2)) {
-                node.appendData(node2.data);
-                (_c = node2.parentNode) === null || _c === void 0 ? void 0 : _c.removeChild(node2);
-            }
-        }
-        else {
-            // If the previous sibling isn't a text node or doesn't exist set the selection before the marker node
-            rng.setStartBefore(marker);
-            rng.setEndBefore(marker);
-        }
-        const findNextCaretRng = (rng) => {
-            let caretPos = CaretPosition.fromRangeStart(rng);
-            const caretWalker = CaretWalker(editor.getBody());
-            caretPos = caretWalker.next(caretPos);
-            return caretPos === null || caretPos === void 0 ? void 0 : caretPos.toRange();
-        };
-        // Remove the marker node and set the new range
-        const parentBlock = dom.getParent(marker, dom.isBlock);
-        dom.remove(marker);
-        if (parentBlock && dom.isEmpty(parentBlock)) {
-            const isCell = isTableCell(parentBlock);
-            empty(SugarElement.fromDom(parentBlock));
-            rng.setStart(parentBlock, 0);
-            rng.setEnd(parentBlock, 0);
-            if (!isCell && !isPartOfFragment(parentBlock) && (nextRng = findNextCaretRng(rng))) {
-                rng = nextRng;
-                dom.remove(parentBlock);
-            }
-            else {
-                // TINY-9860: If parentBlock is a table cell, add a br without 'data-mce-bogus' attribute.
-                dom.add(parentBlock, dom.create('br', isCell ? {} : { 'data-mce-bogus': '1' }));
-            }
-        }
-        selection.setRng(rng);
-    };
-    const deleteSelectedContent = (editor) => {
-        const dom = editor.dom;
-        // Fix for #2595 seems that delete removes one extra character on
-        // WebKit for some odd reason if you double click select a word
-        const rng = normalize(editor.selection.getRng());
-        editor.selection.setRng(rng);
-        // TINY-1044: Selecting all content in a single table cell will cause the entire table to be deleted
-        // when using the native delete command. As such we need to manually delete the cell content instead
-        const startCell = dom.getParent(rng.startContainer, isTableCell);
-        if (isTableCellContentSelected(dom, rng, startCell)) {
-            deleteCellContents(editor, rng, SugarElement.fromDom(startCell));
-            // TINY-9193: If the selection is over the whole text node in an element then Firefox incorrectly moves the caret to the previous line
-            // TINY-11953: If the selection is over the whole anchor node, then Chrome incorrectly removes parent node alongside with it's child - anchor
-        }
-        else if (isSelectionOverWholeAnchor(rng) || isSelectionOverWholeTextNode(rng)) {
-            rng.deleteContents();
-        }
-        else {
-            editor.getDoc().execCommand('Delete', false);
-        }
-    };
-    const isSelectionOverWholeTextNode = (range) => isSelectionOverWholeNode(range, isText$b);
-    const isSelectionOverWholeAnchor = (range) => isSelectionOverWholeNode(range, isAnchor);
-    const isSelectionOverWholeNode = (range, nodeTypePredicate) => range.startContainer === range.endContainer
-        && range.endOffset - range.startOffset === 1
-        && nodeTypePredicate(range.startContainer.childNodes[range.startOffset]);
-    const findMarkerNode = (scope) => {
-        for (let markerNode = scope; markerNode; markerNode = markerNode.walk()) {
-            if (markerNode.attr('id') === 'mce_marker') {
-                return Optional.some(markerNode);
-            }
-        }
-        return Optional.none();
-    };
-    const notHeadingsInSummary = (dom, node, fragment) => {
-        var _a;
-        return exists(fragment.children(), isHeading) && ((_a = dom.getParent(node, dom.isBlock)) === null || _a === void 0 ? void 0 : _a.nodeName) === 'SUMMARY';
-    };
-    const insertHtmlAtCaret = (editor, value, details) => {
-        var _a, _b;
-        const selection = editor.selection;
-        const dom = editor.dom;
-        // Setup parser and serializer
-        const parser = editor.parser;
-        const merge = details.merge;
-        const serializer = HtmlSerializer({
-            validate: true
-        }, editor.schema);
-        const bookmarkHtml = '<span id="mce_marker" data-mce-type="bookmark">&#xFEFF;</span>';
-        // TINY-10305: Remove all user-input zwsp to avoid impacting caret removal from content.
-        if (!details.preserve_zwsp) {
-            value = trim$2(value);
-        }
-        // Add caret at end of contents if it's missing
-        if (value.indexOf('{$caret}') === -1) {
-            value += '{$caret}';
-        }
-        // Replace the caret marker with a span bookmark element
-        value = value.replace(/\{\$caret\}/, bookmarkHtml);
-        // If selection is at <body>|<p></p> then move it into <body><p>|</p>
-        let rng = selection.getRng();
-        const caretElement = rng.startContainer;
-        const body = editor.getBody();
-        if (caretElement === body && selection.isCollapsed()) {
-            if (dom.isBlock(body.firstChild) && canHaveChildren(editor, body.firstChild) && dom.isEmpty(body.firstChild)) {
-                rng = dom.createRng();
-                rng.setStart(body.firstChild, 0);
-                rng.setEnd(body.firstChild, 0);
-                selection.setRng(rng);
-            }
-        }
-        // Insert node maker where we will insert the new HTML and get it's parent
-        if (!selection.isCollapsed()) {
-            deleteSelectedContent(editor);
-        }
-        const parentNode = selection.getNode();
-        // Parse the fragment within the context of the parent node
-        const parserArgs = { context: parentNode.nodeName.toLowerCase(), data: details.data, insert: true };
-        const fragment = parser.parse(value, parserArgs);
-        // Custom handling of lists
-        if (details.paste === true && isListFragment(editor.schema, fragment) && isParentBlockLi(dom, parentNode)) {
-            rng = insertAtCaret$1(serializer, dom, selection.getRng(), fragment);
-            if (rng) {
-                selection.setRng(rng);
-            }
-            return value;
-        }
-        if (details.paste === true && shouldPasteContentOnly(dom, fragment, parentNode, editor.getBody())) {
-            (_a = fragment.firstChild) === null || _a === void 0 ? void 0 : _a.unwrap();
-        }
-        markFragmentElements(fragment);
-        // Move the caret to a more suitable location
-        let node = fragment.lastChild;
-        if (node && node.attr('id') === 'mce_marker') {
-            const marker = node;
-            for (node = node.prev; node; node = node.walk(true)) {
-                if (node.name === 'table') {
-                    break;
-                }
-                if (node.type === 3 || !dom.isBlock(node.name)) {
-                    if (node.parent && editor.schema.isValidChild(node.parent.name, 'span')) {
-                        node.parent.insert(marker, node, node.name === 'br');
-                    }
-                    break;
-                }
-            }
-        }
-        editor._selectionOverrides.showBlockCaretContainer(parentNode);
-        // If parser says valid we can insert the contents into that parent
-        if (!parserArgs.invalid && !notHeadingsInSummary(dom, parentNode, fragment)) {
-            value = serializer.serialize(fragment);
-            validInsertion(editor, value, parentNode);
-        }
-        else {
-            // If the fragment was invalid within that context then we need
-            // to parse and process the parent it's inserted into
-            // Insert bookmark node and get the parent
-            editor.selection.setContent(bookmarkHtml);
-            let parentNode = selection.getNode();
-            let tempNode;
-            const rootNode = editor.getBody();
-            // Opera will return the document node when selection is in root
-            if (isDocument$1(parentNode)) {
-                parentNode = tempNode = rootNode;
-            }
-            else {
-                tempNode = parentNode;
-            }
-            // Find the ancestor just before the root element
-            while (tempNode && tempNode !== rootNode) {
-                parentNode = tempNode;
-                tempNode = tempNode.parentNode;
-            }
-            // Get the outer/inner HTML depending on if we are in the root and parser and serialize that
-            value = parentNode === rootNode ? rootNode.innerHTML : dom.getOuterHTML(parentNode);
-            const root = parser.parse(value);
-            const markerNode = findMarkerNode(root);
-            const editingHost = markerNode.bind(findClosestEditingHost).getOr(root);
-            markerNode.each((marker) => marker.replace(fragment));
-            const toExtract = fragment.children();
-            const parent = (_b = fragment.parent) !== null && _b !== void 0 ? _b : root;
-            fragment.unwrap();
-            const invalidChildren = filter$5(toExtract, (node) => isInvalid(editor.schema, node, parent));
-            cleanInvalidNodes(invalidChildren, editor.schema, editingHost);
-            filter$1(parser.getNodeFilters(), parser.getAttributeFilters(), root);
-            value = serializer.serialize(root);
-            // Set the inner/outer HTML depending on if we are in the root or not
-            if (parentNode === rootNode) {
-                dom.setHTML(rootNode, value);
-            }
-            else {
-                dom.setOuterHTML(parentNode, value);
-            }
-        }
-        reduceInlineTextElements(editor, merge);
-        moveSelectionToMarker(editor, dom.get('mce_marker'));
-        unmarkFragmentElements(editor.getBody());
-        trimBrsFromTableCell(dom, selection.getStart(), editor.schema);
-        updateCaret(editor.schema, editor.getBody(), selection.getStart());
-        return value;
-    };
-
-    const isTreeNode = (content) => content instanceof AstNode;
-
-    const moveSelection = (editor) => {
-        if (hasFocus(editor)) {
-            firstPositionIn(editor.getBody()).each((pos) => {
-                const node = pos.getNode();
-                const caretPos = isTable$2(node) ? firstPositionIn(node).getOr(pos) : pos;
-                editor.selection.setRng(caretPos.toRange());
-            });
-        }
-    };
-    const setEditorHtml = (editor, html, noSelection) => {
-        editor.dom.setHTML(editor.getBody(), html);
-        if (noSelection !== true) {
-            moveSelection(editor);
-        }
-    };
-    const setContentString = (editor, body, content, args) => {
-        // TINY-10305: Remove all user-input zwsp to avoid impacting caret removal from content.
-        content = trim$2(content);
-        // Padd empty content in Gecko and Safari. Commands will otherwise fail on the content
-        // It will also be impossible to place the caret in the editor unless there is a BR element present
-        if (content.length === 0 || /^\s+$/.test(content)) {
-            const padd = '<br data-mce-bogus="1">';
-            // Todo: There is a lot more root elements that need special padding
-            // so separate this and add all of them at some point.
-            if (body.nodeName === 'TABLE') {
-                content = '<tr><td>' + padd + '</td></tr>';
-            }
-            else if (/^(UL|OL)$/.test(body.nodeName)) {
-                content = '<li>' + padd + '</li>';
-            }
-            const forcedRootBlockName = getForcedRootBlock(editor);
-            // Check if forcedRootBlock is a valid child of the body
-            if (editor.schema.isValidChild(body.nodeName.toLowerCase(), forcedRootBlockName.toLowerCase())) {
-                content = padd;
-                content = editor.dom.createHTML(forcedRootBlockName, getForcedRootBlockAttrs(editor), content);
-            }
-            else if (!content) {
-                content = padd;
-            }
-            setEditorHtml(editor, content, args.no_selection);
-            return { content, html: content };
-        }
-        else {
-            if (args.format !== 'raw') {
-                content = HtmlSerializer({ validate: false }, editor.schema).serialize(editor.parser.parse(content, { isRootContent: true, insert: true }));
-            }
-            const trimmedHtml = isWsPreserveElement(SugarElement.fromDom(body)) ? content : Tools.trim(content);
-            setEditorHtml(editor, trimmedHtml, args.no_selection);
-            return { content: trimmedHtml, html: trimmedHtml };
-        }
-    };
-    const setContentTree = (editor, body, content, args) => {
-        filter$1(editor.parser.getNodeFilters(), editor.parser.getAttributeFilters(), content);
-        const html = HtmlSerializer({ validate: false }, editor.schema).serialize(content);
-        // TINY-10305: Remove all user-input zwsp to avoid impacting caret removal from content.
-        const trimmedHtml = trim$2(isWsPreserveElement(SugarElement.fromDom(body)) ? html : Tools.trim(html));
-        setEditorHtml(editor, trimmedHtml, args.no_selection);
-        return { content, html: trimmedHtml };
-    };
-    const setContentInternal = (editor, content, args) => {
-        return Optional.from(editor.getBody()).map((body) => {
-            if (isTreeNode(content)) {
-                return setContentTree(editor, body, content, args);
-            }
-            else {
-                return setContentString(editor, body, content, args);
-            }
-        }).getOr({ content, html: isTreeNode(args.content) ? '' : args.content });
     };
 
     const isEq$3 = isEq$5;
@@ -16733,10 +16634,10 @@
             if (matchesUnInheritedFormatSelector(editor, elm, name)) {
                 return true;
             }
-            return elm.parentNode === root || !!matchNode(editor, elm, name, vars, true);
+            return elm.parentNode === root || !!matchNode$1(editor, elm, name, vars, true);
         });
         // Do an exact check on the similar format element
-        return !!matchNode(editor, matchedNode, name, vars, similar);
+        return !!matchNode$1(editor, matchedNode, name, vars, similar);
     };
     const matchName = (dom, node, format) => {
         // Check for inline match
@@ -16749,7 +16650,7 @@
         }
         // Check for selector match
         if (isSelectorFormat(format)) {
-            return isElement$6(node) && dom.is(node, format.selector);
+            return isElement$7(node) && dom.is(node, format.selector);
         }
         return false;
     };
@@ -16769,7 +16670,7 @@
                     if (has$2(items, key)) {
                         const value = matchAttributes ? dom.getAttrib(node, key) : getStyle(dom, node, key);
                         const expectedValue = replaceVars(items[key], vars);
-                        const isEmptyValue = isNullable(value) || isEmpty$3(value);
+                        const isEmptyValue = isNullable(value) || isEmpty$5(value);
                         if (isEmptyValue && isNullable(expectedValue)) {
                             continue;
                         }
@@ -16793,10 +16694,10 @@
         }
         return true;
     };
-    const matchNode = (ed, node, name, vars, similar) => {
+    const matchNode$1 = (ed, node, name, vars, similar) => {
         const formatList = ed.formatter.get(name);
         const dom = ed.dom;
-        if (formatList && isElement$6(node)) {
+        if (formatList && isElement$7(node)) {
             // Check each format in list
             for (let i = 0; i < formatList.length; i++) {
                 const format = formatList[i];
@@ -16817,14 +16718,23 @@
         }
         return undefined;
     };
+    const containsFormatDeep = (editor, root, name, vars, similar) => isNonNullable(matchNode$1(editor, root, name, vars, similar)) ||
+        exists(from(root.childNodes), (child) => containsFormatDeep(editor, child, name, vars, similar));
+    const matchEditableDescendants = (editor, node, name, vars, similar) => {
+        const dom = editor.dom;
+        if (!isElement$7(node) || dom.getContentEditable(node) !== 'false' || isWrappableNoneditable(editor, node)) {
+            return false;
+        }
+        return exists(getEditableDescendants(dom, node), (descendant) => containsFormatDeep(editor, descendant, name, vars, similar));
+    };
     const match$2 = (editor, name, vars, node, similar) => {
         // Check specified node
         if (node) {
-            return matchParents(editor, node, name, vars, similar);
+            return matchParents(editor, node, name, vars, similar) || matchEditableDescendants(editor, node, name, vars, similar);
         }
         // Check selected node
         node = editor.selection.getNode();
-        if (matchParents(editor, node, name, vars, similar)) {
+        if (matchParents(editor, node, name, vars, similar) || matchEditableDescendants(editor, node, name, vars, similar)) {
             return true;
         }
         // Check start node if it's different
@@ -16844,7 +16754,7 @@
         editor.dom.getParent(startElement, (node) => {
             for (let i = 0; i < names.length; i++) {
                 const name = names[i];
-                if (!checkedMap[name] && matchNode(editor, node, name, vars)) {
+                if (!checkedMap[name] && matchNode$1(editor, node, name, vars)) {
                     checkedMap[name] = true;
                     matchedFormatNames.push(name);
                 }
@@ -16854,7 +16764,7 @@
     };
     const closest = (editor, names) => {
         const isRoot = (elm) => eq(elm, SugarElement.fromDom(editor.getBody()));
-        const match = (elm, name) => matchNode(editor, elm.dom, name) ? Optional.some(name) : Optional.none();
+        const match = (elm, name) => matchNode$1(editor, elm.dom, name) ? Optional.some(name) : Optional.none();
         return Optional.from(editor.selection.getStart(true)).bind((rawElm) => closest$1(SugarElement.fromDom(rawElm), (elm) => findMap(names, (name) => match(elm, name)), isRoot)).getOrNull();
     };
     const canApply = (editor, name) => {
@@ -16954,14 +16864,18 @@
             selection.setRng(rng);
         }
     };
+    const isAdjacent = (node, sibling) => node.nextSibling === sibling || node.previousSibling === sibling;
+    const isCaretContainerNodeAdjacentToSelection = (node, startContainer, endContainer) => node === startContainer || node === endContainer || isAdjacent(node, startContainer) || isAdjacent(node, endContainer);
     // Removes the caret container for the specified node or all on the current document
     const removeCaretContainer = (editor, node, moveCaret) => {
         const dom = editor.dom, selection = editor.selection;
         if (!node) {
             node = getParentCaretContainer(editor.getBody(), selection.getStart());
             if (!node) {
+                const startContainer = editor.selection.getRng().startContainer;
+                const endContainer = editor.selection.getRng().endContainer;
                 while ((node = dom.get(CARET_ID))) {
-                    removeCaretContainerNode(editor, node, moveCaret);
+                    removeCaretContainerNode(editor, node, isCaretContainerNodeAdjacentToSelection(node, startContainer, endContainer));
                 }
             }
         }
@@ -16970,17 +16884,16 @@
         }
     };
     const insertCaretContainerNode = (editor, caretContainer, formatNode) => {
-        var _a, _b;
         const dom = editor.dom;
-        const block = dom.getParent(formatNode, curry(isTextBlock$1, editor.schema));
+        const block = dom.getParent(formatNode, curry(isTextBlock$2, editor.schema));
         if (block && dom.isEmpty(block)) {
             // Replace formatNode with caretContainer when removing format from empty block like <p><b>|</b></p>
-            (_a = formatNode.parentNode) === null || _a === void 0 ? void 0 : _a.replaceChild(caretContainer, formatNode);
+            formatNode.parentNode?.replaceChild(caretContainer, formatNode);
         }
         else {
             removeTrailingBr(SugarElement.fromDom(formatNode));
             if (dom.isEmpty(formatNode)) {
-                (_b = formatNode.parentNode) === null || _b === void 0 ? void 0 : _b.replaceChild(caretContainer, formatNode);
+                formatNode.parentNode?.replaceChild(caretContainer, formatNode);
             }
             else {
                 dom.insertAfter(caretContainer, formatNode);
@@ -16992,11 +16905,10 @@
         return node;
     };
     const insertFormatNodesIntoCaretContainer = (formatNodes, caretContainer) => {
-        var _a;
         const innerMostFormatNode = foldr(formatNodes, (parentNode, formatNode) => {
             return appendNode(parentNode, formatNode.cloneNode(false));
         }, caretContainer);
-        const doc = (_a = innerMostFormatNode.ownerDocument) !== null && _a !== void 0 ? _a : document;
+        const doc = innerMostFormatNode.ownerDocument ?? document;
         return appendNode(innerMostFormatNode, doc.createTextNode(ZWSP));
     };
     const cleanFormatNode = (editor, caretContainer, formatNode, name, vars, similar) => {
@@ -17020,7 +16932,7 @@
             return Optional.none();
         }
     };
-    const normalizeNbsps = (node) => set$1(node, get$4(node).replace(new RegExp(`${nbsp}$`), ' '));
+    const normalizeNbsps = (node) => set$2(node, get$5(node).replace(new RegExp(`${nbsp}$`), ' '));
     const normalizeNbspsBetween = (editor, caretContainer) => {
         const handler = () => {
             if (caretContainer !== null && !editor.dom.isEmpty(caretContainer)) {
@@ -17081,7 +16993,7 @@
         }
         else {
             let textNode = caretContainer ? findFirstTextNode(caretContainer) : null;
-            if (!caretContainer || (textNode === null || textNode === void 0 ? void 0 : textNode.data) !== ZWSP) {
+            if (!caretContainer || textNode?.data !== ZWSP) {
                 // Need to import the node into the document on IE or we get a lovely WrongDocument exception
                 caretContainer = importNode(editor.getDoc(), createCaretContainer(true).dom);
                 textNode = caretContainer.firstChild;
@@ -17118,7 +17030,7 @@
         const parents = [];
         let formatNode;
         while (node) {
-            if (matchNode(editor, node, name, vars, similar)) {
+            if (matchNode$1(editor, node, name, vars, similar)) {
                 formatNode = node;
                 break;
             }
@@ -17149,7 +17061,7 @@
             const caretContainer = getParentCaretContainer(editor.getBody(), formatNode);
             const parentsAfter = isNonNullable(caretContainer) ? dom.getParents(formatNode.parentNode, always, caretContainer) : [];
             const newCaretContainer = createCaretContainer(false).dom;
-            insertCaretContainerNode(editor, newCaretContainer, caretContainer !== null && caretContainer !== void 0 ? caretContainer : formatNode);
+            insertCaretContainerNode(editor, newCaretContainer, caretContainer ?? formatNode);
             const cleanedFormatNode = cleanFormatNode(editor, newCaretContainer, formatNode, name, vars, similar);
             const caretTextNode = insertFormatNodesIntoCaretContainer([
                 ...parents,
@@ -17166,9 +17078,9 @@
             }
         }
     };
-    const disableCaretContainer = (editor, keyCode, moveCaret) => {
+    const disableCaretContainer = (editor, keyCode) => {
         const selection = editor.selection, body = editor.getBody();
-        removeCaretContainer(editor, null, moveCaret);
+        removeCaretContainer(editor, null, false);
         // Remove caret container if it's empty
         if ((keyCode === 8 || keyCode === 46) && selection.isCollapsed() && selection.getStart().innerHTML === ZWSP) {
             removeCaretContainer(editor, getParentCaretContainer(body, selection.getStart()), true);
@@ -17178,10 +17090,9 @@
             removeCaretContainer(editor, getParentCaretContainer(body, selection.getStart()), true);
         }
     };
-    const endsWithNbsp = (element) => isText$b(element) && endsWith(element.data, nbsp);
-    const setup$v = (editor) => {
+    const setup$B = (editor) => {
         editor.on('mouseup keydown', (e) => {
-            disableCaretContainer(editor, e.keyCode, endsWithNbsp(editor.selection.getRng().endContainer));
+            disableCaretContainer(editor, e.keyCode);
         });
     };
     const createCaretFormat = (formatNodes) => {
@@ -17191,7 +17102,7 @@
     };
     const replaceWithCaretFormat = (targetNode, formatNodes) => {
         const { caretContainer, caretPosition } = createCaretFormat(formatNodes);
-        before$3(SugarElement.fromDom(targetNode), caretContainer);
+        before$4(SugarElement.fromDom(targetNode), caretContainer);
         remove$8(SugarElement.fromDom(targetNode));
         return caretPosition;
     };
@@ -17208,87 +17119,164 @@
         return has$2(inlineElements, name(element)) && !isCaretNode(element.dom) && !isBogus$1(element.dom);
     };
 
-    const postProcessHooks = {};
-    const isPre = matchNodeNames(['pre']);
-    const addPostProcessHook = (name, hook) => {
-        const hooks = postProcessHooks[name];
-        if (!hooks) {
-            postProcessHooks[name] = [];
+    const getNormalizedPoint$1 = (container, offset) => {
+        if (isText$b(container)) {
+            return { container, offset };
         }
-        postProcessHooks[name].push(hook);
+        const node = RangeUtils.getNode(container, offset);
+        if (isText$b(node)) {
+            return {
+                container: node,
+                offset: offset >= container.childNodes.length ? node.data.length : 0
+            };
+        }
+        else if (node.previousSibling && isText$b(node.previousSibling)) {
+            return {
+                container: node.previousSibling,
+                offset: node.previousSibling.data.length
+            };
+        }
+        else if (node.nextSibling && isText$b(node.nextSibling)) {
+            return {
+                container: node.nextSibling,
+                offset: 0
+            };
+        }
+        return { container, offset };
     };
-    const postProcess$1 = (name, editor) => {
-        if (has$2(postProcessHooks, name)) {
-            each$e(postProcessHooks[name], (hook) => {
-                hook(editor);
-            });
-        }
+    const normalizeRange$1 = (rng) => {
+        const outRng = rng.cloneRange();
+        const rangeStart = getNormalizedPoint$1(rng.startContainer, rng.startOffset);
+        outRng.setStart(rangeStart.container, rangeStart.offset);
+        const rangeEnd = getNormalizedPoint$1(rng.endContainer, rng.endOffset);
+        outRng.setEnd(rangeEnd.container, rangeEnd.offset);
+        return outRng;
     };
-    addPostProcessHook('pre', (editor) => {
-        const rng = editor.selection.getRng();
-        const hasPreSibling = (blocks) => (pre) => {
-            const prev = pre.previousSibling;
-            return isPre(prev) && contains$2(blocks, prev);
-        };
-        const joinPre = (pre1, pre2) => {
-            const sPre2 = SugarElement.fromDom(pre2);
-            const doc = documentOrOwner(sPre2).dom;
-            remove$8(sPre2);
-            append(SugarElement.fromDom(pre1), [
-                SugarElement.fromTag('br', doc),
-                SugarElement.fromTag('br', doc),
-                ...children$1(sPre2)
-            ]);
-        };
-        if (!rng.collapsed) {
-            const blocks = editor.selection.getSelectedBlocks();
-            const preBlocks = filter$5(filter$5(blocks, isPre), hasPreSibling(blocks));
-            each$e(preBlocks, (pre) => {
-                joinPre(pre.previousSibling, pre);
-            });
-        }
-    });
 
-    const listItemStyles = ['fontWeight', 'fontStyle', 'color', 'fontSize', 'fontFamily'];
-    const hasListStyles = (fmt) => isObject(fmt.styles) && exists(keys(fmt.styles), (name) => contains$2(listItemStyles, name));
-    const findExpandedListItemFormat = (formats) => find$2(formats, (fmt) => isInlineFormat(fmt) && fmt.inline === 'span' && hasListStyles(fmt));
-    const getExpandedListItemFormat = (formatter, format) => {
-        const formatList = formatter.get(format);
-        return isArray$1(formatList) ? findExpandedListItemFormat(formatList) : Optional.none();
-    };
-    const isRngStartAtStartOfElement = (rng, elm) => prevPosition(elm, CaretPosition.fromRangeStart(rng)).isNone();
-    const isRngEndAtEndOfElement = (rng, elm) => {
-        return nextPosition(elm, CaretPosition.fromRangeEnd(rng))
-            .exists((pos) => !isBr$6(pos.getNode()) || nextPosition(elm, pos).isSome()) === false;
-    };
-    const isEditableListItem = (dom) => (elm) => isListItem$2(elm) && dom.isEditable(elm);
-    const getFullySelectedBlocks = (selection) => {
-        const blocks = selection.getSelectedBlocks();
-        const rng = selection.getRng();
-        if (selection.isCollapsed()) {
-            return [];
-        }
-        if (blocks.length === 1) {
-            return isRngStartAtStartOfElement(rng, blocks[0]) && isRngEndAtEndOfElement(rng, blocks[0]) ? blocks : [];
+    const DOM$b = DOMUtils.DOM;
+    const defaultMarker = () => DOM$b.create('span', { 'data-mce-type': 'bookmark' });
+    const setupEndPoint = (container, offset, createMarker) => {
+        if (isElement$7(container)) {
+            const offsetNode = createMarker();
+            if (container.hasChildNodes()) {
+                if (offset === container.childNodes.length) {
+                    container.appendChild(offsetNode);
+                }
+                else {
+                    container.insertBefore(offsetNode, container.childNodes[offset]);
+                }
+            }
+            else {
+                container.appendChild(offsetNode);
+            }
+            return { container: offsetNode, offset: 0 };
         }
         else {
-            const first = head(blocks).filter((elm) => isRngStartAtStartOfElement(rng, elm)).toArray();
-            const last = last$2(blocks).filter((elm) => isRngEndAtEndOfElement(rng, elm)).toArray();
-            const middle = blocks.slice(1, -1);
-            return first.concat(middle).concat(last);
+            return { container, offset };
         }
     };
-    const getFullySelectedListItems = (selection) => filter$5(getFullySelectedBlocks(selection), isEditableListItem(selection.dom));
-    const getPartiallySelectedListItems = (selection) => filter$5(selection.getSelectedBlocks(), isEditableListItem(selection.dom));
+    const restoreEndPoint = (container, offset) => {
+        const nodeIndex = (container) => {
+            let node = container.parentNode?.firstChild;
+            let idx = 0;
+            while (node) {
+                if (node === container) {
+                    return idx;
+                }
+                // Skip data-mce-type=bookmark nodes
+                if (!isElement$7(node) || node.getAttribute('data-mce-type') !== 'bookmark') {
+                    idx++;
+                }
+                node = node.nextSibling;
+            }
+            return -1;
+        };
+        if (isElement$7(container) && isNonNullable(container.parentNode)) {
+            const node = container;
+            offset = nodeIndex(container);
+            container = container.parentNode;
+            DOM$b.remove(node);
+            if (!container.hasChildNodes() && DOM$b.isBlock(container)) {
+                container.appendChild(DOM$b.create('br'));
+            }
+        }
+        return { container, offset };
+    };
+    const createNormalizedRange = (startContainer, startOffset, endContainer, endOffset) => {
+        const rng = DOM$b.createRng();
+        rng.setStart(startContainer, startOffset);
+        rng.setEnd(endContainer, endOffset);
+        return normalizeRange$1(rng);
+    };
+    /**
+     * Returns a range bookmark. This will convert indexed bookmarks into temporary span elements with
+     * index 0 so that they can be restored properly after the DOM has been modified. Text bookmarks will not have spans
+     * added to them since they can be restored after a dom operation.
+     *
+     * So this: <p><b>|</b><b>|</b></p>
+     * becomes: <p><b><span data-mce-type="bookmark">|</span></b><b data-mce-type="bookmark">|</span></b></p>
+     */
+    const createBookmark = (rng, createMarker = defaultMarker) => {
+        const { container: startContainer, offset: startOffset } = setupEndPoint(rng.startContainer, rng.startOffset, createMarker);
+        if (rng.collapsed) {
+            return { startContainer, startOffset };
+        }
+        else {
+            const { container: endContainer, offset: endOffset } = setupEndPoint(rng.endContainer, rng.endOffset, createMarker);
+            return { startContainer, startOffset, endContainer, endOffset };
+        }
+    };
+    const resolveBookmark = (bookmark) => {
+        const { container: startContainer, offset: startOffset } = restoreEndPoint(bookmark.startContainer, bookmark.startOffset);
+        if (!isUndefined(bookmark.endContainer) && !isUndefined(bookmark.endOffset)) {
+            const { container: endContainer, offset: endOffset } = restoreEndPoint(bookmark.endContainer, bookmark.endOffset);
+            return createNormalizedRange(startContainer, startOffset, endContainer, endOffset);
+        }
+        else {
+            return createNormalizedRange(startContainer, startOffset, startContainer, startOffset);
+        }
+    };
+
+    const applyStyles = (dom, elm, format, vars) => {
+        Tools.each(format.styles, (value, name) => {
+            dom.setStyle(elm, name, replaceVars(value, vars));
+        });
+        // Needed for the WebKit span spam bug
+        // TODO: Remove this once WebKit/Blink fixes this
+        if (format.styles) {
+            const styleVal = dom.getAttrib(elm, 'style');
+            if (styleVal) {
+                dom.setAttrib(elm, 'data-mce-style', styleVal);
+            }
+        }
+    };
+    const setElementFormat = (ed, elm, fmt, vars, node) => {
+        const dom = ed.dom;
+        if (isFunction(fmt.onformat)) {
+            fmt.onformat(elm, fmt, vars, node);
+        }
+        applyStyles(dom, elm, fmt, vars);
+        Tools.each(fmt.attributes, (value, name) => {
+            dom.setAttrib(elm, name, replaceVars(value, vars));
+        });
+        Tools.each(fmt.classes, (value) => {
+            const newValue = replaceVars(value, vars);
+            if (!dom.hasClass(elm, newValue)) {
+                dom.addClass(elm, newValue);
+            }
+        });
+    };
+
+    const isApplyFormat = (format) => !isArray$1(format.attributes) && !isArray$1(format.styles);
 
     const each$8 = Tools.each;
-    const isElementNode = (node) => isElement$6(node) && !isBookmarkNode$1(node) && !isCaretNode(node) && !isBogus$1(node);
+    const isElementNode = (node) => isElement$7(node) && !isBookmarkNode$1(node) && !isCaretNode(node) && !isBogus$1(node);
     const findElementSibling = (node, siblingName) => {
         for (let sibling = node; sibling; sibling = sibling[siblingName]) {
             if (isText$b(sibling) && isNotEmpty(sibling.data)) {
                 return node;
             }
-            if (isElement$6(sibling) && !isBookmarkNode$1(sibling)) {
+            if (isElement$7(sibling) && !isBookmarkNode$1(sibling)) {
                 return sibling;
             }
         }
@@ -17321,12 +17309,11 @@
         return next;
     };
     const mergeSiblings = (editor, format, vars, node) => {
-        var _a;
         // Merge next and previous siblings if they are similar <b>text</b><b>text</b> becomes <b>texttext</b>
         // Note: mergeSiblingNodes attempts to not merge sibilings if they are noneditable
         if (node && format.merge_siblings !== false) {
             // Previous sibling
-            const newNode = (_a = mergeSiblingsNodes(editor, getNonWhiteSpaceSibling(node), node)) !== null && _a !== void 0 ? _a : node;
+            const newNode = mergeSiblingsNodes(editor, getNonWhiteSpaceSibling(node), node) ?? node;
             // Next sibling
             mergeSiblingsNodes(editor, newNode, getNonWhiteSpaceSibling(newNode, true));
         }
@@ -17369,6 +17356,72 @@
         unwrapEmptySpan(dom, node);
     };
 
+    const listItemStyles = ['fontWeight', 'fontStyle', 'color', 'fontSize', 'fontFamily'];
+    const hasListStyles = (fmt) => isObject(fmt.styles) && exists(keys(fmt.styles), (name) => contains$2(listItemStyles, name));
+    const findExpandedListItemFormat = (formats) => find$2(formats, (fmt) => isInlineFormat(fmt) && fmt.inline === 'span' && hasListStyles(fmt));
+    const getExpandedListItemFormat = (formatter, format) => {
+        const formatList = formatter.get(format);
+        return isArray$1(formatList) ? findExpandedListItemFormat(formatList) : Optional.none();
+    };
+    const isEditableListItem = (dom) => (elm) => isListItem$3(elm) && dom.isEditable(elm);
+    // TINY-13197: If the content is wrapped inside a block element, the first block returned by getSelectedBlocks() is not LI, even when the content is fully selected.
+    // However, the second and subsequent do return LI as the selected block so only the first block needs to be adjusted
+    const getAndOnlyNormalizeFirstBlockIf = (selection, pred) => map$3(selection.getSelectedBlocks(), (block, i) => {
+        if (i === 0 && pred(block)) {
+            return selection.dom.getParent(block, isListItem$3) ?? block;
+        }
+        else {
+            return block;
+        }
+    });
+    // Resolve list items from the
+    // selected cells directly instead, matching how SelectionUtils.runOnRanges resolves fake selections.
+    const getCellSelectionListItems = (editor) => {
+        const fakeSelectionNodes = getCellsFromEditor(editor);
+        if (fakeSelectionNodes.length > 0) {
+            const listItems = bind$3(fakeSelectionNodes, (cell) => descendants(cell, 'li'));
+            return Optional.some(map$3(listItems, (item) => item.dom));
+        }
+        else {
+            return Optional.none();
+        }
+    };
+    const getFullySelectedBlocks = (selection) => {
+        if (selection.isCollapsed()) {
+            return [];
+        }
+        const rng = selection.getRng();
+        const blocks = getAndOnlyNormalizeFirstBlockIf(selection, (el) => isRngStartAtStartOfElement(rng, el) && !isListItem$3(el));
+        return getFullySelectedBlocksFromRange(rng, blocks);
+    };
+    const getFullySelectedListItems = (editor) => {
+        const items = getCellSelectionListItems(editor).getOrThunk(() => getFullySelectedBlocks(editor.selection));
+        return filter$5(items, isEditableListItem(editor.selection.dom));
+    };
+    const getPartiallySelectedListItems = (editor) => {
+        const items = getCellSelectionListItems(editor)
+            .getOrThunk(() => getAndOnlyNormalizeFirstBlockIf(editor.selection, (el) => !isListItem$3(el)));
+        return filter$5(items, isEditableListItem(editor.selection.dom));
+    };
+    const inheritedListItemStyleResets = {
+        fontWeight: 'normal',
+        fontStyle: 'normal'
+    };
+    const findClosestAncestorListItemStyle = (dom, root, li, name) => {
+        const listItemAncestors = dom.getParents(li.parentNode, isListItem$3, root);
+        return findMap(listItemAncestors, (parent) => Optional.from(dom.getStyle(parent, name)).filter(isNotEmpty));
+    };
+    const resetInheritedListItemStyles = (dom, root, li, names) => {
+        each$e(names, (name) => {
+            get$b(inheritedListItemStyleResets, name).each((resetValue) => {
+                const isInherited = findClosestAncestorListItemStyle(dom, root, li, name).exists((value) => value !== resetValue);
+                if (isInherited) {
+                    dom.setStyle(li, name, resetValue);
+                }
+            });
+        });
+    };
+
     const removeResult = Adt.generate([
         { keep: [] },
         { rename: ['name'] },
@@ -17382,7 +17435,7 @@
     const getContainer = (ed, rng, start) => {
         let container = rng[start ? 'startContainer' : 'endContainer'];
         let offset = rng[start ? 'startOffset' : 'endOffset'];
-        if (isElement$6(container)) {
+        if (isElement$7(container)) {
             const lastIdx = container.childNodes.length - 1;
             if (!start && offset) {
                 offset--;
@@ -17413,9 +17466,8 @@
         return node;
     };
     const wrap$1 = (dom, node, name, attrs) => {
-        var _a;
         const wrapper = dom.create(name, attrs);
-        (_a = node.parentNode) === null || _a === void 0 ? void 0 : _a.insertBefore(wrapper, node);
+        node.parentNode?.insertBefore(wrapper, node);
         wrapper.appendChild(node);
         return wrapper;
     };
@@ -17425,7 +17477,7 @@
         const siblings = next ? nextSiblings(start) : prevSiblings(start);
         append(wrapper, siblings);
         if (next) {
-            before$3(start, wrapper);
+            before$4(start, wrapper);
             prepend(wrapper, start);
         }
         else {
@@ -17507,12 +17559,12 @@
             elm.removeAttribute('data-mce-style');
         }
     };
-    const removeStyles = (dom, elm, format, vars, compareNode) => {
+    const removeStyles$1 = (dom, elm, format, vars, compareNode) => {
         let stylesModified = false;
         each$7(format.styles, (value, name) => {
             const { name: styleName, value: styleValue } = processFormatAttrOrStyle(name, value, vars);
             const normalizedStyleValue = normalizeStyleValue(styleValue, styleName);
-            if (format.remove_similar || isNull(styleValue) || !isElement$6(compareNode) || isEq$2(getStyle(dom, compareNode, styleName), normalizedStyleValue)) {
+            if (format.remove_similar || isNull(styleValue) || !isElement$7(compareNode) || isEq$2(getStyle(dom, compareNode, styleName), normalizedStyleValue)) {
                 dom.setStyle(elm, styleName, '');
             }
             stylesModified = true;
@@ -17521,16 +17573,25 @@
             removeEmptyStyleAttributeIfNeeded(dom, elm);
         }
     };
+    const resetInheritedStyles = (editor, listItems, styleNames) => {
+        each$e(listItems, (li) => {
+            resetInheritedListItemStyles(editor.dom, editor.getBody(), li, styleNames);
+            removeEmptyStyleAttributeIfNeeded(editor.dom, li);
+        });
+    };
     const removeListStyleFormats = (editor, name, vars) => {
         if (name === 'removeformat') {
-            each$e(getPartiallySelectedListItems(editor.selection), (li) => {
+            const listItems = getPartiallySelectedListItems(editor);
+            each$e(listItems, (li) => {
                 each$e(listItemStyles, (name) => editor.dom.setStyle(li, name, ''));
-                removeEmptyStyleAttributeIfNeeded(editor.dom, li);
             });
+            resetInheritedStyles(editor, listItems, listItemStyles);
         }
         else {
             getExpandedListItemFormat(editor.formatter, name).each((liFmt) => {
-                each$e(getPartiallySelectedListItems(editor.selection), (li) => removeStyles(editor.dom, li, liFmt, vars, null));
+                const listItems = getPartiallySelectedListItems(editor);
+                each$e(listItems, (li) => removeStyles$1(editor.dom, li, liFmt, vars, null));
+                resetInheritedStyles(editor, listItems, keys(liFmt.styles ?? {}));
             });
         }
     };
@@ -17568,11 +17629,11 @@
         }
         // Should we compare with format attribs and styles
         if (format.remove !== 'all') {
-            removeStyles(dom, elm, format, vars, compareNode);
+            removeStyles$1(dom, elm, format, vars, compareNode);
             // Remove attributes
             each$7(format.attributes, (value, name) => {
                 const { name: attrName, value: attrValue } = processFormatAttrOrStyle(name, value, vars);
-                if (format.remove_similar || isNull(attrValue) || !isElement$6(compareNode) || isEq$2(dom.getAttrib(compareNode, attrName), attrValue)) {
+                if (format.remove_similar || isNull(attrValue) || !isElement$7(compareNode) || isEq$2(dom.getAttrib(compareNode, attrName), attrValue)) {
                     // Keep internal classes
                     if (attrName === 'class') {
                         const currentValue = dom.getAttrib(elm, attrName);
@@ -17596,7 +17657,7 @@
                         elm.removeAttribute('data-mce-' + attrName);
                     }
                     // keep style="list-style-type: none" on <li>s
-                    if (attrName === 'style' && matchNodeNames(['li'])(elm) && dom.getStyle(elm, 'list-style-type') === 'none') {
+                    if (attrName === 'style' && matchNodeNames$1(['li'])(elm) && dom.getStyle(elm, 'list-style-type') === 'none') {
                         elm.removeAttribute(attrName);
                         dom.setStyle(elm, 'list-style-type', 'none');
                         return;
@@ -17611,7 +17672,7 @@
             // Remove classes
             each$7(format.classes, (value) => {
                 value = replaceVars(value, vars);
-                if (!isElement$6(compareNode) || dom.hasClass(compareNode, value)) {
+                if (!isElement$7(compareNode) || dom.hasClass(compareNode, value)) {
                     dom.removeClass(elm, value);
                 }
             });
@@ -17637,9 +17698,9 @@
             // Find format root
             each$e(getParents$2(editor.dom, container.parentNode).reverse(), (parent) => {
                 // Find format root element
-                if (!formatRoot && isElement$6(parent) && parent.id !== '_start' && parent.id !== '_end') {
+                if (!formatRoot && isElement$7(parent) && parent.id !== '_start' && parent.id !== '_end') {
                     // Is the node matching the format we are looking for
-                    const format = matchNode(editor, parent, name, vars, similar);
+                    const format = matchNode$1(editor, parent, name, vars, similar);
                     if (format && format.split !== false) {
                         formatRoot = parent;
                     }
@@ -17656,7 +17717,6 @@
         return editor.dom.rename(clone, newName);
     }, constant(null));
     const wrapAndSplit = (editor, formatList, formatRoot, container, target, split, format, vars) => {
-        var _a, _b;
         let lastClone;
         let firstClone;
         const dom = editor.dom;
@@ -17683,12 +17743,12 @@
                 }
             }
             // Never split block elements if the format is mixed
-            if (split && (!format.mixed || !dom.isBlock(formatRoot))) {
-                container = (_a = dom.split(formatRoot, container)) !== null && _a !== void 0 ? _a : container;
+            if ((!format.mixed || !dom.isBlock(formatRoot))) {
+                container = dom.split(formatRoot, container) ?? container;
             }
             // Wrap container in cloned formats
             if (lastClone && firstClone) {
-                (_b = target.parentNode) === null || _b === void 0 ? void 0 : _b.insertBefore(lastClone, target);
+                target.parentNode?.insertBefore(lastClone, target);
                 firstClone.appendChild(target);
                 // After splitting the nodes may match with other siblings so we need to attempt to merge them
                 // Note: We can't use MergeFormats, as that'd create a circular dependency
@@ -17710,7 +17770,7 @@
         };
         // Make sure to only check for bookmarks created here (eg _start or _end)
         // as there maybe nested bookmarks
-        const isRemoveBookmarkNode = (node) => isBookmarkNode$1(node) && isElement$6(node) && (node.id === '_start' || node.id === '_end');
+        const isRemoveBookmarkNode = (node) => isBookmarkNode$1(node) && isElement$7(node) && (node.id === '_start' || node.id === '_end');
         const removeFormatOnNode = (node) => exists(formatList, (fmt) => removeNodeFormat(ed, fmt, vars, node, node));
         // Merges the styles for each node
         const process = (node) => {
@@ -17737,7 +17797,7 @@
             // Remove child span if it only contains text-decoration and a parent node also has the same text decoration.
             const textDecorations = ['underline', 'line-through', 'overline'];
             each$e(textDecorations, (decoration) => {
-                if (isElement$6(node) && ed.dom.getStyle(node, 'text-decoration') === decoration &&
+                if (isElement$7(node) && ed.dom.getStyle(node, 'text-decoration') === decoration &&
                     node.parentNode && getTextDecoration(dom, node.parentNode) === decoration) {
                     removeNodeFormat(ed, {
                         deep: false,
@@ -17868,6 +17928,9 @@
             removeFormatInternal(ed, name, vars, node, similar);
         }
     };
+    const removeFormatOnElement = (editor, format, vars, node) => {
+        return removeNodeFormatInternal(editor, format, vars, node).fold(() => Optional.some(node), (newName) => Optional.some(editor.dom.rename(node, newName)), Optional.none);
+    };
     /**
      * Removes the specified format for the specified node. It will also remove the node if it doesn't have
      * any attributes if the format specifies it to do so.
@@ -17890,7 +17953,7 @@
     const each$6 = Tools.each;
     const mergeTextDecorationsAndColor = (dom, format, vars, node) => {
         const processTextDecorationsAndColor = (n) => {
-            if (isHTMLElement(n) && isElement$6(n.parentNode) && dom.isEditable(n)) {
+            if (isHTMLElement(n) && isElement$7(n.parentNode) && dom.isEditable(n)) {
                 const parentTextDecoration = getTextDecoration(dom, n.parentNode);
                 if (dom.getStyle(n, 'color') && parentTextDecoration) {
                     dom.setStyle(n, 'text-decoration', parentTextDecoration);
@@ -17943,7 +18006,7 @@
         // Remove format if direct parent already has the same format
         // Note: RemoveFormat.removeFormat will not remove formatting from noneditable nodes
         const parentNode = node.parentNode;
-        if (matchNode(editor, parentNode, name, vars)) {
+        if (matchNode$1(editor, parentNode, name, vars)) {
             if (removeNodeFormat(editor, format, vars, node)) {
                 return;
             }
@@ -17951,7 +18014,7 @@
         // Remove format if any ancestor already has the same format
         if (format.merge_with_parents && parentNode) {
             editor.dom.getParent(parentNode, (parent) => {
-                if (matchNode(editor, parent, name, vars)) {
+                if (matchNode$1(editor, parent, name, vars)) {
                     removeNodeFormat(editor, format, vars, node);
                     return true;
                 }
@@ -17962,438 +18025,472 @@
         }
     };
 
-    const each$5 = Tools.each;
-    const canFormatBR = (editor, format, node, parentName) => {
-        // TINY-6483: Can format 'br' if it is contained in a valid empty block and an inline format is being applied
-        if (canFormatEmptyLines(editor) && isInlineFormat(format) && node.parentNode) {
-            const validBRParentElements = getTextRootBlockElements(editor.schema);
-            // If a caret node is present, the format should apply to that, not the br (applicable to collapsed selections)
-            const hasCaretNodeSibling = sibling(SugarElement.fromDom(node), (sibling) => isCaretNode(sibling.dom));
-            return hasNonNullableKey(validBRParentElements, parentName) && isEmptyNode(editor.schema, node.parentNode, { skipBogus: false, includeZwsp: true }) && !hasCaretNodeSibling;
+    const subSupFormats = ['subscript', 'superscript'];
+    const fontSizeAlteringFormats = ['fontsize', ...subSupFormats];
+    const rules = [
+        { format: 'strikethrough', fontSizeAlteringFormats, keepsColoredDecorations: false },
+        { format: 'underline', fontSizeAlteringFormats: subSupFormats, keepsColoredDecorations: true }
+    ];
+    const hasFormat = (formatter, el, format) => isNonNullable(formatter.matchNode(el.dom, format, {}, format === 'fontsize'));
+    const isFontSizeAlteringElement = (formatter, rule, el) => exists(rule.fontSizeAlteringFormats, (format) => hasFormat(formatter, el, format));
+    const isTriggeredBy = (rule, appliedFormat) => rule.format === appliedFormat || contains$2(rule.fontSizeAlteringFormats, appliedFormat);
+    const gatherWrapperData = (isRoot, scope, hasFormat, keepsDecoration, createFormatElement, removeFormatFromElement) => {
+        const parents = parents$1(scope, isRoot).filter(isElement$8);
+        return findLastIndex(parents, hasFormat).map((index) => {
+            const container = parents[index];
+            const innerWrapper = createFormatElement(container);
+            const outerWrappers = [
+                ...removeFormatFromElement(shallow(container)).toArray(),
+                ...bind$3(parents.slice(0, index), (wrapper) => {
+                    if (hasFormat(wrapper)) {
+                        // Stripping the live element would also strip the content that the split clones on either side of the scope
+                        return removeFormatFromElement(keepsDecoration(wrapper) ? shallow(wrapper) : wrapper).toArray();
+                    }
+                    else {
+                        return [shallow(wrapper)];
+                    }
+                })
+            ];
+            return { container, innerWrapper, outerWrappers, pathToScope: [scope, ...parents.slice(0, index)] };
+        });
+    };
+    const isBookmark = (node) => isBookmarkNode$1(node.dom);
+    const isIgnorableSibling = (node) => isBookmark(node) || isText$c(node) && isEmpty$5(node.dom.data);
+    const hasOnlyIgnorableSiblings = (pathToScope, getSiblings) => forall(pathToScope, (node) => forall(getSiblings(node), isIgnorableSibling));
+    const getSiblingsUntil = (node, getSibling, boundary) => getSibling(node)
+        .filter((sibling) => !boundary.exists((boundaryNode) => eq(boundaryNode, sibling)))
+        .map((sibling) => [sibling, ...getSiblingsUntil(sibling, getSibling, boundary)])
+        .getOr([]);
+    const removeSplitRemnants = (remnants) => each$e(remnants, (remnant) => {
+        if (!isBookmark(remnant)) {
+            each$e(descendants$1(remnant, isBookmark), (bookmark) => before$4(remnant, bookmark));
+            remove$8(remnant);
+        }
+    });
+    // Splitting keeps empty clones of non-empty elements, such as code, so a side without content would leave empty wrappers behind
+    const splitAroundScope = (domUtils, container, scope, pathToScope) => {
+        const isBeforeEmpty = hasOnlyIgnorableSiblings(pathToScope, prevSiblings);
+        const isAfterEmpty = hasOnlyIgnorableSiblings(pathToScope, nextSiblings);
+        const prevBoundary = prevSibling(container);
+        const nextBoundary = nextSibling(container);
+        if (isNonNullable(domUtils.split(container.dom, scope.dom))) {
+            if (isBeforeEmpty) {
+                removeSplitRemnants(getSiblingsUntil(scope, prevSibling, prevBoundary));
+            }
+            if (isAfterEmpty) {
+                removeSplitRemnants(getSiblingsUntil(scope, nextSibling, nextBoundary));
+            }
+        }
+    };
+    const wrapChildrenInInnerWrapper = (target, wrapper, hasFormat, keepsDecoration, removeFormatFromElement) => {
+        each$e(children$2(target), (child) => {
+            if (isElement$8(child) && hasFormat(child) && !keepsDecoration(child)) {
+                if (removeFormatFromElement(child).isNone()) {
+                    unwrap(child);
+                }
+            }
+        });
+        each$e(children$2(target), (child) => append$1(wrapper, child));
+        prepend(target, wrapper);
+    };
+    const wrapInOuterWrappers = (target, wrappers) => {
+        if (wrappers.length > 0) {
+            const outermost = wrappers[wrappers.length - 1];
+            before$4(target, outermost);
+            const innerMost = foldl(wrappers.slice(0, wrappers.length - 1), (acc, wrapper) => {
+                append$1(acc, wrapper);
+                return wrapper;
+            }, outermost);
+            append$1(innerMost, target);
+        }
+    };
+    const normalizeFontSizeElementsInternal = (domUtils, fontSizeElements, hasFormat, keepsDecoration, createFormatElement, removeFormatFromElement) => {
+        const isRoot = (el) => eq(SugarElement.fromDom(domUtils.getRoot()), el) || domUtils.isBlock(el.dom);
+        each$e(fontSizeElements, (fontSizeElement) => {
+            gatherWrapperData(isRoot, fontSizeElement, hasFormat, keepsDecoration, createFormatElement, removeFormatFromElement).each(({ container, innerWrapper, outerWrappers, pathToScope }) => {
+                splitAroundScope(domUtils, container, fontSizeElement, pathToScope);
+                wrapChildrenInInnerWrapper(fontSizeElement, innerWrapper, hasFormat, keepsDecoration, removeFormatFromElement);
+                wrapInOuterWrappers(fontSizeElement, outerWrappers);
+            });
+        });
+    };
+    const normalizeFontSizeElementsWithFormat = (editor, rule, fontSizeElements) => {
+        const formatName = rule.format;
+        const hasFormat = (el) => isNonNullable(matchNode$1(editor, el.dom, formatName));
+        const keepsDecoration = (el) => rule.keepsColoredDecorations && getRaw$1(el, 'color').isSome();
+        const createFormatElement = (el) => {
+            const newEl = SugarElement.fromTag(name(el));
+            const format = matchNode$1(editor, el.dom, formatName, {});
+            if (isNonNullable(format) && isApplyFormat(format)) {
+                setElementFormat(editor, newEl.dom, format);
+            }
+            return newEl;
+        };
+        const removeFormatFromElement = (el) => {
+            const format = matchNode$1(editor, el.dom, formatName, {});
+            if (isNonNullable(format)) {
+                return removeFormatOnElement(editor, format, {}, el.dom).map(SugarElement.fromDom);
+            }
+            else {
+                return Optional.some(el);
+            }
+        };
+        normalizeFontSizeElementsInternal(editor.dom, fontSizeElements, hasFormat, keepsDecoration, createFormatElement, removeFormatFromElement);
+    };
+    // The wrappers are split and replaced by clones before ApplyFormat merges the decorations of their colored descendants
+    const mergeColoredDecorations = (editor, rule, wrappers) => each$e(wrappers, (wrapper) => {
+        const format = matchNode$1(editor, wrapper.dom, rule.format, {});
+        if (isNonNullable(format) && isApplyFormat(format) && descendant(wrapper, (el) => isFontSizeAlteringElement(editor.formatter, rule, el))) {
+            mergeTextDecorationsAndColor(editor.dom, format, {}, wrapper.dom);
+        }
+    });
+    const withBookmark = (editor, f) => {
+        const bookmark = createBookmark(editor.selection.getRng());
+        f();
+        editor.selection.setRng(resolveBookmark(bookmark));
+    };
+    const collectFontSizeElements = (formatter, rule, wrappers) => bind$3(wrappers, (wrapper) => {
+        const fontSizeDescendants = descendants$1(wrapper, (el) => isFontSizeAlteringElement(formatter, rule, el));
+        return isFontSizeAlteringElement(formatter, rule, wrapper) ? [wrapper, ...fontSizeDescendants] : fontSizeDescendants;
+    });
+    const normalizeFontSizeElementsAfterApply = (editor, appliedFormat, wrappers) => {
+        const collect = (rule) => collectFontSizeElements(editor.formatter, rule, wrappers);
+        const rulesToRun = filter$5(rules, (rule) => isTriggeredBy(rule, appliedFormat) && collect(rule).length > 0);
+        if (rulesToRun.length > 0) {
+            withBookmark(editor, () => each$e(rulesToRun, (rule) => {
+                if (rule.keepsColoredDecorations && rule.format === appliedFormat) {
+                    mergeColoredDecorations(editor, rule, wrappers);
+                }
+                normalizeFontSizeElementsWithFormat(editor, rule, collect(rule));
+            }));
+        }
+    };
+    const normalizeElements = (editor, elements) => {
+        const collect = (rule) => filter$5(elements, (el) => isFontSizeAlteringElement(editor.formatter, rule, el));
+        const rulesToRun = filter$5(rules, (rule) => collect(rule).length > 0);
+        if (rulesToRun.length > 0) {
+            withBookmark(editor, () => each$e(rulesToRun, (rule) => normalizeFontSizeElementsWithFormat(editor, rule, collect(rule))));
+        }
+    };
+
+    const isHeading = (node) => ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.name);
+    const isSummary = (node) => node.name === 'summary';
+
+    const traverse = (root, fn) => {
+        let node = root;
+        while ((node = node.walk())) {
+            fn(node);
+        }
+    };
+    // Test a single node against the current filters, and add it to any match lists if necessary
+    const matchNode = (nodeFilters, attributeFilters, node, matches) => {
+        const name = node.name;
+        // Match node filters
+        for (let ni = 0, nl = nodeFilters.length; ni < nl; ni++) {
+            const filter = nodeFilters[ni];
+            if (filter.name === name) {
+                const match = matches.nodes[name];
+                if (match) {
+                    match.nodes.push(node);
+                }
+                else {
+                    matches.nodes[name] = { filter, nodes: [node] };
+                }
+            }
+        }
+        // Match attribute filters
+        if (node.attributes) {
+            for (let ai = 0, al = attributeFilters.length; ai < al; ai++) {
+                const filter = attributeFilters[ai];
+                const attrName = filter.name;
+                if (attrName in node.attributes.map) {
+                    const match = matches.attributes[attrName];
+                    if (match) {
+                        match.nodes.push(node);
+                    }
+                    else {
+                        matches.attributes[attrName] = { filter, nodes: [node] };
+                    }
+                }
+            }
+        }
+    };
+    const findMatchingNodes = (nodeFilters, attributeFilters, node) => {
+        const matches = { nodes: {}, attributes: {} };
+        if (node.firstChild) {
+            traverse(node, (childNode) => {
+                matchNode(nodeFilters, attributeFilters, childNode, matches);
+            });
+        }
+        return matches;
+    };
+    // Run all necessary node filters and attribute filters, based on a match set
+    const runFilters = (matches, args) => {
+        const run = (matchRecord, filteringAttributes) => {
+            each$d(matchRecord, (match) => {
+                // in theory we don't need to copy the array, it was created purely for this filtering, but the method is exported so we can't guarantee that
+                const nodes = from(match.nodes);
+                each$e(match.filter.callbacks, (callback) => {
+                    // very very carefully mutate the nodes array based on whether the filter still matches them
+                    for (let i = nodes.length - 1; i >= 0; i--) {
+                        const node = nodes[i];
+                        // Remove already removed children, and nodes that no longer match the filter
+                        const valueMatches = filteringAttributes ? node.attr(match.filter.name) !== undefined : node.name === match.filter.name;
+                        if (!valueMatches || isNullable(node.parent)) {
+                            nodes.splice(i, 1);
+                        }
+                    }
+                    if (nodes.length > 0) {
+                        callback(nodes, match.filter.name, args);
+                    }
+                });
+            });
+        };
+        run(matches.nodes, false);
+        run(matches.attributes, true);
+    };
+    const filter$1 = (nodeFilters, attributeFilters, node, args = {}) => {
+        const matches = findMatchingNodes(nodeFilters, attributeFilters, node);
+        runFilters(matches, args);
+    };
+
+    const paddEmptyNode = (settings, args, isBlock, node) => {
+        const brPreferred = settings.pad_empty_with_br || args.insert;
+        if (brPreferred && isBlock(node)) {
+            const astNode = new AstNode('br', 1);
+            if (args.insert) {
+                astNode.attr('data-mce-bogus', '1');
+            }
+            node.empty().append(astNode);
         }
         else {
+            node.empty().append(new AstNode('#text', 3)).value = nbsp;
+        }
+    };
+    const isPaddedWithNbsp = (node) => hasOnlyChild(node, '#text') && node?.firstChild?.value === nbsp;
+    const hasOnlyChild = (node, name) => {
+        const firstChild = node?.firstChild;
+        return isNonNullable(firstChild) && firstChild === node.lastChild && firstChild.name === name;
+    };
+    const isPadded = (schema, node) => {
+        const rule = schema.getElementRule(node.name);
+        return rule?.paddEmpty === true;
+    };
+    const isEmpty$2 = (schema, nonEmptyElements, whitespaceElements, node) => node.isEmpty(nonEmptyElements, whitespaceElements, (node) => isPadded(schema, node));
+    const isLineBreakNode = (node, isBlock) => isNonNullable(node) && (isBlock(node) || node.name === 'br');
+    const findClosestEditingHost = (scope) => {
+        let editableNode;
+        for (let node = scope; node; node = node.parent) {
+            const contentEditable = node.attr('contenteditable');
+            if (contentEditable === 'false') {
+                break;
+            }
+            else if (contentEditable === 'true') {
+                editableNode = node;
+            }
+        }
+        return Optional.from(editableNode);
+    };
+    const getAllDescendants = (scope) => {
+        const collection = [];
+        for (let node = scope.firstChild; isNonNullable(node); node = node.walk()) {
+            collection.push(node);
+        }
+        return collection;
+    };
+
+    const removeOrUnwrapInvalidNode = (node, schema, originalNodeParent = node.parent) => {
+        if (schema.getSpecialElements()[node.name]) {
+            node.empty().remove();
+        }
+        else {
+            // are the children of `node` valid children of the top level parent?
+            // if not, remove or unwrap them too
+            const children = node.children();
+            for (const childNode of children) {
+                if (originalNodeParent && !schema.isValidChild(originalNodeParent.name, childNode.name)) {
+                    removeOrUnwrapInvalidNode(childNode, schema, originalNodeParent);
+                }
+            }
+            node.unwrap();
+        }
+    };
+    const cleanInvalidNodes = (nodes, schema, rootNode, onCreate = noop) => {
+        const textBlockElements = schema.getTextBlockElements();
+        const nonEmptyElements = schema.getNonEmptyElements();
+        const whitespaceElements = schema.getWhitespaceElements();
+        const nonSplittableElements = Tools.makeMap('tr,td,th,tbody,thead,tfoot,table,summary');
+        const fixed = new Set();
+        const isSplittableElement = (node) => node !== rootNode && !nonSplittableElements[node.name];
+        for (let ni = 0; ni < nodes.length; ni++) {
+            const node = nodes[ni];
+            let parent;
+            let newParent;
+            let tempNode;
+            // Don't bother if it's detached from the tree
+            if (!node.parent || fixed.has(node)) {
+                continue;
+            }
+            // If the invalid element is a text block, and the text block is within a parent LI element
+            // Then unwrap the first text block and convert other sibling text blocks to LI elements similar to Word/Open Office
+            if (textBlockElements[node.name] && node.parent.name === 'li') {
+                // Move sibling text blocks after LI element
+                let sibling = node.next;
+                while (sibling) {
+                    if (textBlockElements[sibling.name]) {
+                        sibling.name = 'li';
+                        fixed.add(sibling);
+                        node.parent.insert(sibling, node.parent);
+                    }
+                    else {
+                        break;
+                    }
+                    sibling = sibling.next;
+                }
+                // Unwrap current text block
+                node.unwrap();
+                continue;
+            }
+            // Get list of all parent nodes until we find a valid parent to stick the child into
+            const parents = [node];
+            for (parent = node.parent; parent && !schema.isValidChild(parent.name, node.name) && isSplittableElement(parent); parent = parent.parent) {
+                parents.push(parent);
+            }
+            // Found a suitable parent
+            if (parent && parents.length > 1) {
+                // If the node is a valid child of the parent, then try to move it. Otherwise unwrap it
+                if (!isInvalid(schema, node, parent)) {
+                    // Reverse the array since it makes looping easier
+                    parents.reverse();
+                    // Clone the related parent and insert that after the moved node
+                    newParent = parents[0].clone();
+                    onCreate(newParent);
+                    // Start cloning and moving children on the left side of the target node
+                    let currentNode = newParent;
+                    for (let i = 0; i < parents.length - 1; i++) {
+                        if (schema.isValidChild(currentNode.name, parents[i].name) && i > 0) {
+                            tempNode = parents[i].clone();
+                            onCreate(tempNode);
+                            currentNode.append(tempNode);
+                        }
+                        else {
+                            tempNode = currentNode;
+                        }
+                        for (let childNode = parents[i].firstChild; childNode && childNode !== parents[i + 1];) {
+                            const nextNode = childNode.next;
+                            tempNode.append(childNode);
+                            childNode = nextNode;
+                        }
+                        currentNode = tempNode;
+                    }
+                    if (!isEmpty$2(schema, nonEmptyElements, whitespaceElements, newParent)) {
+                        parent.insert(newParent, parents[0], true);
+                        parent.insert(node, newParent);
+                    }
+                    else {
+                        parent.insert(node, parents[0], true);
+                    }
+                    // Check if the element is empty by looking through its contents, with special treatment for <p><br /></p>
+                    parent = parents[0];
+                    if (isEmpty$2(schema, nonEmptyElements, whitespaceElements, parent) || hasOnlyChild(parent, 'br')) {
+                        parent.empty().remove();
+                    }
+                }
+                else {
+                    removeOrUnwrapInvalidNode(node, schema);
+                }
+            }
+            else if (node.parent) {
+                // If it's an LI try to find a UL/OL for it or wrap it
+                if (node.name === 'li') {
+                    let sibling = node.prev;
+                    if (sibling && (sibling.name === 'ul' || sibling.name === 'ol')) {
+                        sibling.append(node);
+                        continue;
+                    }
+                    sibling = node.next;
+                    if (sibling && (sibling.name === 'ul' || sibling.name === 'ol') && sibling.firstChild) {
+                        sibling.insert(node, sibling.firstChild, true);
+                        continue;
+                    }
+                    const wrapper = new AstNode('ul', 1);
+                    onCreate(wrapper);
+                    node.wrap(wrapper);
+                    continue;
+                }
+                // Try wrapping the element in a DIV
+                if (schema.isValidChild(node.parent.name, 'div') && schema.isValidChild('div', node.name)) {
+                    const wrapper = new AstNode('div', 1);
+                    onCreate(wrapper);
+                    node.wrap(wrapper);
+                }
+                else {
+                    // We failed wrapping it, remove or unwrap it
+                    removeOrUnwrapInvalidNode(node, schema);
+                }
+            }
+        }
+    };
+    const hasClosest = (node, parentName) => {
+        let tempNode = node;
+        while (tempNode) {
+            if (tempNode.name === parentName) {
+                return true;
+            }
+            tempNode = tempNode.parent;
+        }
+        return false;
+    };
+    // The `parent` parameter of `isInvalid` function represents the closest valid parent
+    // under which the `node` is intended to be moved.
+    const isInvalid = (schema, node, parent = node.parent) => {
+        if (!parent) {
             return false;
         }
-    };
-    const applyStyles = (dom, elm, format, vars) => {
-        each$5(format.styles, (value, name) => {
-            dom.setStyle(elm, name, replaceVars(value, vars));
-        });
-        // Needed for the WebKit span spam bug
-        // TODO: Remove this once WebKit/Blink fixes this
-        if (format.styles) {
-            const styleVal = dom.getAttrib(elm, 'style');
-            if (styleVal) {
-                dom.setAttrib(elm, 'data-mce-style', styleVal);
-            }
+        // Check if the node is a valid child of the parent node. If the child is
+        // unknown we don't collect it since it's probably a custom element
+        if (schema.children[node.name] && !schema.isValidChild(parent.name, node.name)) {
+            return true;
         }
-    };
-    const applyFormatAction = (ed, name, vars, node) => {
-        const formatList = ed.formatter.get(name);
-        const format = formatList[0];
-        const isCollapsed = !node && ed.selection.isCollapsed();
-        const dom = ed.dom;
-        const selection = ed.selection;
-        const setElementFormat = (elm, fmt = format) => {
-            if (isFunction(fmt.onformat)) {
-                fmt.onformat(elm, fmt, vars, node);
-            }
-            applyStyles(dom, elm, fmt, vars);
-            each$5(fmt.attributes, (value, name) => {
-                dom.setAttrib(elm, name, replaceVars(value, vars));
-            });
-            each$5(fmt.classes, (value) => {
-                const newValue = replaceVars(value, vars);
-                if (!dom.hasClass(elm, newValue)) {
-                    dom.addClass(elm, newValue);
-                }
-            });
-        };
-        const applyNodeStyle = (formatList, node) => {
-            let found = false;
-            // Look for matching formats
-            each$5(formatList, (format) => {
-                if (!isSelectorFormat(format)) {
-                    return false;
-                }
-                // Check if the node is nonediatble and if the format can override noneditable node
-                if (dom.getContentEditable(node) === 'false' && !format.ceFalseOverride) {
-                    return true;
-                }
-                // Check collapsed state if it exists
-                if (isNonNullable(format.collapsed) && format.collapsed !== isCollapsed) {
-                    return true;
-                }
-                if (dom.is(node, format.selector) && !isCaretNode(node)) {
-                    setElementFormat(node, format);
-                    found = true;
-                    return false;
-                }
-                return true;
-            });
-            return found;
-        };
-        const createWrapElement = (wrapName) => {
-            if (isString(wrapName)) {
-                const wrapElm = dom.create(wrapName);
-                setElementFormat(wrapElm);
-                return wrapElm;
-            }
-            else {
-                return null;
-            }
-        };
-        const applyRngStyle = (dom, rng, nodeSpecific) => {
-            const newWrappers = [];
-            let contentEditable = true;
-            // Setup wrapper element
-            const wrapName = format.inline || format.block;
-            const wrapElm = createWrapElement(wrapName);
-            const isMatchingWrappingBlock = (node) => isWrappingBlockFormat(format) && matchNode(ed, node, name, vars);
-            const canRenameBlock = (node, parentName, isEditableDescendant) => {
-                const isValidBlockFormatForNode = isNonWrappingBlockFormat(format) &&
-                    isTextBlock$1(ed.schema, node) &&
-                    isValid(ed, parentName, wrapName);
-                return isEditableDescendant && isValidBlockFormatForNode;
-            };
-            const canWrapNode = (node, parentName, isEditableDescendant, isWrappableNoneditableElm) => {
-                const nodeName = node.nodeName.toLowerCase();
-                const isValidWrapNode = isValid(ed, wrapName, nodeName) &&
-                    isValid(ed, parentName, wrapName);
-                // If it is not node specific, it means that it was not passed into 'formatter.apply` and is within the editor selection
-                const isZwsp$1 = !nodeSpecific && isText$b(node) && isZwsp(node.data);
-                const isCaret = isCaretNode(node);
-                const isCorrectFormatForNode = !isInlineFormat(format) || !dom.isBlock(node);
-                return (isEditableDescendant || isWrappableNoneditableElm) && isValidWrapNode && !isZwsp$1 && !isCaret && isCorrectFormatForNode;
-            };
-            walk$3(dom, rng, (nodes) => {
-                let currentWrapElm;
-                /**
-                 * Process a list of nodes wrap them.
-                 */
-                const process = (node) => {
-                    let hasContentEditableState = false;
-                    let lastContentEditable = contentEditable;
-                    let isWrappableNoneditableElm = false;
-                    const parentNode = node.parentNode;
-                    const parentName = parentNode.nodeName.toLowerCase();
-                    // Node has a contentEditable value
-                    const contentEditableValue = dom.getContentEditable(node);
-                    if (isNonNullable(contentEditableValue)) {
-                        lastContentEditable = contentEditable;
-                        contentEditable = contentEditableValue === 'true';
-                        // Unless the noneditable element is wrappable, we don't want to wrap the container, only it's editable children
-                        hasContentEditableState = true;
-                        isWrappableNoneditableElm = isWrappableNoneditable(ed, node);
-                    }
-                    const isEditableDescendant = contentEditable && !hasContentEditableState;
-                    // Stop wrapping on br elements except when valid
-                    if (isBr$6(node) && !canFormatBR(ed, format, node, parentName)) {
-                        currentWrapElm = null;
-                        // Remove any br elements when we wrap things
-                        if (isBlockFormat(format)) {
-                            dom.remove(node);
-                        }
-                        return;
-                    }
-                    if (isMatchingWrappingBlock(node)) {
-                        currentWrapElm = null;
-                        return;
-                    }
-                    if (canRenameBlock(node, parentName, isEditableDescendant)) {
-                        const elm = dom.rename(node, wrapName);
-                        setElementFormat(elm);
-                        newWrappers.push(elm);
-                        currentWrapElm = null;
-                        return;
-                    }
-                    if (isSelectorFormat(format)) {
-                        let found = applyNodeStyle(formatList, node);
-                        // TINY-6567/TINY-7393: Include the parent if using an expanded selector format and no match was found for the current node
-                        if (!found && isNonNullable(parentNode) && shouldExpandToSelector(format)) {
-                            found = applyNodeStyle(formatList, parentNode);
-                        }
-                        // Continue processing if a selector match wasn't found and a inline element is defined
-                        if (!isInlineFormat(format) || found) {
-                            currentWrapElm = null;
-                            return;
-                        }
-                    }
-                    if (isNonNullable(wrapElm) && canWrapNode(node, parentName, isEditableDescendant, isWrappableNoneditableElm)) {
-                        // Start wrapping
-                        if (!currentWrapElm) {
-                            // Wrap the node
-                            currentWrapElm = dom.clone(wrapElm, false);
-                            parentNode.insertBefore(currentWrapElm, node);
-                            newWrappers.push(currentWrapElm);
-                        }
-                        // Wrappable noneditable element has been handled so go back to previous state
-                        if (isWrappableNoneditableElm && hasContentEditableState) {
-                            contentEditable = lastContentEditable;
-                        }
-                        currentWrapElm.appendChild(node);
-                    }
-                    else {
-                        // Start a new wrapper for possible children
-                        currentWrapElm = null;
-                        each$e(from(node.childNodes), process);
-                        if (hasContentEditableState) {
-                            contentEditable = lastContentEditable; // Restore last contentEditable state from stack
-                        }
-                        // End the last wrapper
-                        currentWrapElm = null;
-                    }
-                };
-                each$e(nodes, process);
-            });
-            // Apply formats to links as well to get the color of the underline to change as well
-            if (format.links === true) {
-                each$e(newWrappers, (node) => {
-                    const process = (node) => {
-                        if (node.nodeName === 'A') {
-                            setElementFormat(node, format);
-                        }
-                        each$e(from(node.childNodes), process);
-                    };
-                    process(node);
-                });
-            }
-            // Cleanup
-            each$e(newWrappers, (node) => {
-                const getChildCount = (node) => {
-                    let count = 0;
-                    each$e(node.childNodes, (node) => {
-                        if (!isEmptyTextNode$1(node) && !isBookmarkNode$1(node)) {
-                            count++;
-                        }
-                    });
-                    return count;
-                };
-                const mergeStyles = (node) => {
-                    // Check if a child was found and of the same type as the current node
-                    const childElement = find$2(node.childNodes, isElementNode$1)
-                        .filter((child) => dom.getContentEditable(child) !== 'false' && matchName(dom, child, format));
-                    return childElement.map((child) => {
-                        const clone = dom.clone(child, false);
-                        setElementFormat(clone);
-                        dom.replace(clone, node, true);
-                        dom.remove(child, true);
-                        return clone;
-                    }).getOr(node);
-                };
-                const childCount = getChildCount(node);
-                // Remove empty nodes but only if there is multiple wrappers and they are not block
-                // elements so never remove single <h1></h1> since that would remove the
-                // current empty block element where the caret is at
-                if ((newWrappers.length > 1 || !dom.isBlock(node)) && childCount === 0) {
-                    dom.remove(node, true);
-                    return;
-                }
-                if (isInlineFormat(format) || isBlockFormat(format) && format.wrapper) {
-                    // Merges the current node with it's children of similar type to reduce the number of elements
-                    if (!format.exact && childCount === 1) {
-                        node = mergeStyles(node);
-                    }
-                    mergeWithChildren(ed, formatList, vars, node);
-                    mergeWithParents(ed, format, name, vars, node);
-                    mergeBackgroundColorAndFontSize(dom, format, vars, node);
-                    mergeTextDecorationsAndColor(dom, format, vars, node);
-                    mergeSubSup(dom, format, vars, node);
-                    mergeSiblings(ed, format, vars, node);
-                }
-            });
-        };
-        // TODO: TINY-9142: Remove this to make nested noneditable formatting work
-        const targetNode = isNode(node) ? node : selection.getNode();
-        if (dom.getContentEditable(targetNode) === 'false' && !isWrappableNoneditable(ed, targetNode)) {
-            // node variable is used by other functions above in the same scope so need to set it here
-            node = targetNode;
-            applyNodeStyle(formatList, node);
-            fireFormatApply(ed, name, node, vars);
-            return;
+        // Anchors are a special case and cannot be nested
+        if (node.name === 'a' && hasClosest(parent, 'a')) {
+            return true;
         }
-        if (format) {
-            if (node) {
-                if (isNode(node)) {
-                    if (!applyNodeStyle(formatList, node)) {
-                        const rng = dom.createRng();
-                        rng.setStartBefore(node);
-                        rng.setEndAfter(node);
-                        applyRngStyle(dom, expandRng(dom, rng, formatList), true);
-                    }
-                }
-                else {
-                    applyRngStyle(dom, node, true);
-                }
-            }
-            else {
-                if (!isCollapsed || !isInlineFormat(format) || getCellsFromEditor(ed).length) {
-                    // Apply formatting to selection
-                    selection.setRng(normalize(selection.getRng()));
-                    preserveSelection(ed, () => {
-                        runOnRanges(ed, (selectionRng, fake) => {
-                            const expandedRng = fake ? selectionRng : expandRng(dom, selectionRng, formatList);
-                            applyRngStyle(dom, expandedRng, false);
-                        });
-                    }, always);
-                    ed.nodeChanged();
-                }
-                else {
-                    applyCaretFormat(ed, name, vars);
-                }
-                getExpandedListItemFormat(ed.formatter, name).each((liFmt) => {
-                    each$e(getFullySelectedListItems(ed.selection), (li) => applyStyles(dom, li, liFmt, vars));
-                });
-            }
-            postProcess$1(name, ed);
+        // heading element is valid if it is the only one child of summary
+        if (isSummary(parent) && isHeading(node)) {
+            return !(parent?.firstChild === node && parent?.lastChild === node);
         }
-        fireFormatApply(ed, name, node, vars);
-    };
-    const applyFormat$1 = (editor, name, vars, node) => {
-        if (node || editor.selection.isEditable()) {
-            applyFormatAction(editor, name, vars, node);
-        }
+        return false;
     };
 
-    const hasVars = (value) => has$2(value, 'vars');
-    const setup$u = (registeredFormatListeners, editor) => {
-        registeredFormatListeners.set({});
-        editor.on('NodeChange', (e) => {
-            updateAndFireChangeCallbacks(editor, e.element, registeredFormatListeners.get());
-        });
-        editor.on('FormatApply FormatRemove', (e) => {
-            const element = Optional.from(e.node)
-                .map((nodeOrRange) => isNode(nodeOrRange) ? nodeOrRange : nodeOrRange.startContainer)
-                .bind((node) => isElement$6(node) ? Optional.some(node) : Optional.from(node.parentElement))
-                .getOrThunk(() => fallbackElement(editor));
-            updateAndFireChangeCallbacks(editor, element, registeredFormatListeners.get());
-        });
+    const createRange = (sc, so, ec, eo) => {
+        const rng = document.createRange();
+        rng.setStart(sc, so);
+        rng.setEnd(ec, eo);
+        return rng;
     };
-    const fallbackElement = (editor) => editor.selection.getStart();
-    const matchingNode = (editor, parents, format, similar, vars) => {
-        const isMatchingNode = (node) => {
-            const matchingFormat = editor.formatter.matchNode(node, format, vars !== null && vars !== void 0 ? vars : {}, similar);
-            return !isUndefined(matchingFormat);
-        };
-        const isUnableToMatch = (node) => {
-            if (matchesUnInheritedFormatSelector(editor, node, format)) {
-                return true;
+    // If you triple click a paragraph in this case:
+    //   <blockquote><p>a</p></blockquote><p>b</p>
+    // It would become this range in webkit:
+    //   <blockquote><p>[a</p></blockquote><p>]b</p>
+    // We would want it to be:
+    //   <blockquote><p>[a]</p></blockquote><p>b</p>
+    // Since it would otherwise produces spans out of thin air on insertContent for example.
+    const normalizeBlockSelectionRange = (rng) => {
+        const startPos = CaretPosition.fromRangeStart(rng);
+        const endPos = CaretPosition.fromRangeEnd(rng);
+        const rootNode = rng.commonAncestorContainer;
+        return fromPosition(false, rootNode, endPos)
+            .map((newEndPos) => {
+            if (!isInSameBlock(startPos, endPos, rootNode) && isInSameBlock(startPos, newEndPos, rootNode)) {
+                return createRange(startPos.container(), startPos.offset(), newEndPos.container(), newEndPos.offset());
             }
             else {
-                if (!similar) {
-                    // If we want to find an exact match, then finding a similar match halfway up the parents tree is bad
-                    return isNonNullable(editor.formatter.matchNode(node, format, vars, true));
-                }
-                else {
-                    return false;
-                }
+                return rng;
             }
-        };
-        return findUntil$1(parents, isMatchingNode, isUnableToMatch);
+        }).getOr(rng);
     };
-    const getParents = (editor, elm) => {
-        const element = elm !== null && elm !== void 0 ? elm : fallbackElement(editor);
-        return filter$5(getParents$2(editor.dom, element), (node) => isElement$6(node) && !isBogus$1(node));
-    };
-    const updateAndFireChangeCallbacks = (editor, elm, registeredCallbacks) => {
-        // Ignore bogus nodes like the <a> tag created by moveStart()
-        const parents = getParents(editor, elm);
-        each$d(registeredCallbacks, (data, format) => {
-            const runIfChanged = (spec) => {
-                const match = matchingNode(editor, parents, format, spec.similar, hasVars(spec) ? spec.vars : undefined);
-                const isSet = match.isSome();
-                if (spec.state.get() !== isSet) {
-                    spec.state.set(isSet);
-                    const node = match.getOr(elm);
-                    if (hasVars(spec)) {
-                        spec.callback(isSet, { node, format, parents });
-                    }
-                    else {
-                        each$e(spec.callbacks, (callback) => callback(isSet, { node, format, parents }));
-                    }
-                }
-            };
-            each$e([data.withSimilar, data.withoutSimilar], runIfChanged);
-            each$e(data.withVars, runIfChanged);
-        });
-    };
-    const addListeners = (editor, registeredFormatListeners, formats, callback, similar, vars) => {
-        const formatChangeItems = registeredFormatListeners.get();
-        each$e(formats.split(','), (format) => {
-            const group = get$a(formatChangeItems, format).getOrThunk(() => {
-                const base = {
-                    withSimilar: {
-                        state: Cell(false),
-                        similar: true,
-                        callbacks: []
-                    },
-                    withoutSimilar: {
-                        state: Cell(false),
-                        similar: false,
-                        callbacks: []
-                    },
-                    withVars: []
-                };
-                formatChangeItems[format] = base;
-                return base;
-            });
-            const getCurrent = () => {
-                const parents = getParents(editor);
-                return matchingNode(editor, parents, format, similar, vars).isSome();
-            };
-            if (isUndefined(vars)) {
-                const toAppendTo = similar ? group.withSimilar : group.withoutSimilar;
-                toAppendTo.callbacks.push(callback);
-                if (toAppendTo.callbacks.length === 1) {
-                    toAppendTo.state.set(getCurrent());
-                }
-            }
-            else {
-                group.withVars.push({
-                    state: Cell(getCurrent()),
-                    similar,
-                    vars,
-                    callback
-                });
-            }
-        });
-        registeredFormatListeners.set(formatChangeItems);
-    };
-    const removeListeners = (registeredFormatListeners, formats, callback) => {
-        const formatChangeItems = registeredFormatListeners.get();
-        each$e(formats.split(','), (format) => get$a(formatChangeItems, format).each((group) => {
-            formatChangeItems[format] = {
-                withSimilar: {
-                    ...group.withSimilar,
-                    callbacks: filter$5(group.withSimilar.callbacks, (cb) => cb !== callback),
-                },
-                withoutSimilar: {
-                    ...group.withoutSimilar,
-                    callbacks: filter$5(group.withoutSimilar.callbacks, (cb) => cb !== callback),
-                },
-                withVars: filter$5(group.withVars, (item) => item.callback !== callback),
-            };
-        }));
-        registeredFormatListeners.set(formatChangeItems);
-    };
-    const formatChangedInternal = (editor, registeredFormatListeners, formats, callback, similar, vars) => {
-        addListeners(editor, registeredFormatListeners, formats, callback, similar, vars);
-        return {
-            unbind: () => removeListeners(registeredFormatListeners, formats, callback)
-        };
-    };
-
-    const toggle = (editor, name, vars, node) => {
-        const fmt = editor.formatter.get(name);
-        if (fmt) {
-            if (match$2(editor, name, vars, node) && (!('toggle' in fmt[0]) || fmt[0].toggle)) {
-                removeFormat$1(editor, name, vars, node);
-            }
-            else {
-                applyFormat$1(editor, name, vars, node);
-            }
-        }
-    };
+    const normalize = (rng) => rng.collapsed ? rng : normalizeBlockSelectionRange(rng);
 
     const explode$1 = Tools.explode;
     const create$8 = () => {
@@ -18433,6 +18530,9 @@
             removeFilter
         };
     };
+
+    const encodeData = (data) => data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const decodeData$1 = (data) => data.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
     const removeAttrs = (node, names) => {
         each$e(names, (name) => {
@@ -18480,10 +18580,9 @@
         });
     };
     const addFilters = (domParser, settings, schema) => {
-        var _a;
         const styles = Styles();
         if (settings.convert_fonts_to_spans) {
-            addFontToSpansFilter(domParser, styles, Tools.explode((_a = settings.font_size_legacy_values) !== null && _a !== void 0 ? _a : ''));
+            addFontToSpansFilter(domParser, styles, Tools.explode(settings.font_size_legacy_values ?? ''));
         }
         addStrikeFilter(domParser, schema, styles);
     };
@@ -18507,14 +18606,14 @@
         try {
             return decodeURIComponent(data);
         }
-        catch (_a) {
+        catch {
             return data;
         }
     };
     const parseDataUri = (uri) => {
         const [type, ...rest] = uri.split(',');
         const data = rest.join(',');
-        const matches = /data:([^/]+\/[^;]+)(;.+)?/.exec(type);
+        const matches = /^data:([^/]+\/[^;]+)(;.+)?/.exec(type);
         if (matches) {
             const base64Encoded = matches[2] === ';base64';
             const decodedData = decodeData(data);
@@ -18536,7 +18635,7 @@
             try {
                 str = atob(data);
             }
-            catch (_a) {
+            catch {
                 return Optional.none();
             }
         }
@@ -18571,8 +18670,7 @@
                 resolve(reader.result);
             };
             reader.onerror = () => {
-                var _a;
-                reject((_a = reader.error) === null || _a === void 0 ? void 0 : _a.message);
+                reject(reader.error?.message);
             };
             reader.readAsDataURL(blob);
         });
@@ -18580,15 +18678,16 @@
 
     let count$1 = 0;
     const uniqueId$1 = (prefix) => {
-        return (prefix || 'blobid') + (count$1++);
+        return ('blobid') + (count$1++);
     };
+    const utf8Encode = (str) => foldl(new window.TextEncoder().encode(str), (acc, charCode) => acc + String.fromCharCode(charCode), '');
     const processDataUri = (dataUri, base64Only, generateBlobInfo) => {
         return parseDataUri(dataUri).bind(({ data, type, base64Encoded }) => {
             if (base64Only && !base64Encoded) {
                 return Optional.none();
             }
             else {
-                const base64 = base64Encoded ? data : btoa(data);
+                const base64 = base64Encoded ? data : btoa(utf8Encode(data));
                 return generateBlobInfo(base64, type);
             }
         });
@@ -18627,13 +18726,36 @@
         }
     };
 
-    // TINY-10350: A modification of the Regexes.link regex to specifically capture host.
-    // eslint-disable-next-line max-len
-    const hostCaptureRegex = /^(?:(?:(?:[A-Za-z][A-Za-z\d.+-]{0,14}:\/\/(?:[-.~*+=!&;:'%@?^${}(),\w]+@)?|www\.|[-;:&=+$,.\w]+@)([A-Za-z\d-]+(?:\.[A-Za-z\d-]+)*))(?::\d+)?(?:\/(?:[-.~*+=!;:'%@$(),\/\w]*[-~*+=%@$()\/\w])?)?(?:\?(?:[-.~*+=!&;:'%@?^${}(),\/\w]+)?)?(?:#(?:[-.~*+=!&;:'%@?^${}(),\/\w]+)?)?)$/;
-    const extractHost = (url) => Optional.from(url.match(hostCaptureRegex)).bind((ms) => get$b(ms, 1)).map((h) => startsWith(h, 'www.') ? h.substring(4) : h);
-
+    const isAbsoluteHttpUrl = (src) => {
+        const lowerSrc = src.toLowerCase();
+        return startsWith(lowerSrc, 'http://') || startsWith(lowerSrc, 'https://');
+    };
+    const removeWwwPrefix = (host) => startsWith(host, 'www.') ? host.substring(4) : host;
+    // TINYMCE-15348: The host is read with the platform URL parser, so it is the same host the browser will request.
+    // Only a src written as an absolute http(s) URL has a host. Anything that could be resolved against the
+    // document URL (relative, schemeless, or a scheme without `//`) has none and so can never match an exclusion.
+    const getIframeHost = (src) => {
+        if (!isAbsoluteHttpUrl(src)) {
+            return undefined;
+        }
+        try {
+            return new URL(src).hostname;
+        }
+        catch {
+            return undefined;
+        }
+    };
+    const isExcludedHost = (host, exclusions) => {
+        const normalizedHost = removeWwwPrefix(host);
+        return exists(exclusions, (exclusion) => exclusion.toLowerCase() === normalizedHost);
+    };
+    const isExcludedSrc = (src, exclusions) => {
+        const host = getIframeHost(src);
+        return isString(host) && isExcludedHost(host, exclusions);
+    };
     const sandboxIframe = (iframeNode, exclusions) => {
-        if (Optional.from(iframeNode.attr('src')).bind(extractHost).forall((host) => !contains$2(exclusions, host))) {
+        const src = iframeNode.attr('src');
+        if (!isString(src) || !isExcludedSrc(src, exclusions)) {
             iframeNode.attr('sandbox', '');
         }
     };
@@ -18676,7 +18798,7 @@
         if (blobCache) {
             const processImage = (img) => {
                 const inputSrc = img.attr('src');
-                if (isInternalImageSource(img) || isBogusImage(img) || isNullable(inputSrc)) {
+                if (img.name !== 'img' || isInternalImageSource(img) || isBogusImage(img) || isNullable(inputSrc)) {
                     return;
                 }
                 dataUriToBlobInfo(blobCache, inputSrc, true).each((blobInfo) => {
@@ -18687,7 +18809,6 @@
         }
     };
     const register$4 = (parser, settings) => {
-        var _a, _b;
         const schema = parser.schema;
         parser.addAttributeFilter('href', (nodes) => {
             let i = nodes.length;
@@ -18754,11 +18875,10 @@
         const validClasses = schema.getValidClasses();
         if (settings.validate && validClasses) {
             parser.addAttributeFilter('class', (nodes) => {
-                var _a;
                 let i = nodes.length;
                 while (i--) {
                     const node = nodes[i];
-                    const clazz = (_a = node.attr('class')) !== null && _a !== void 0 ? _a : '';
+                    const clazz = node.attr('class') ?? '';
                     const classList = Tools.explode(clazz, ' ');
                     let classValue = '';
                     for (let ci = 0; ci < classList.length; ci++) {
@@ -18787,8 +18907,8 @@
             });
         }
         registerBase64ImageFilter(parser, settings);
-        const shouldSandboxIframes = (_a = settings.sandbox_iframes) !== null && _a !== void 0 ? _a : false;
-        const sandboxIframesExclusions = unique$1((_b = settings.sandbox_iframes_exclusions) !== null && _b !== void 0 ? _b : []);
+        const shouldSandboxIframes = settings.sandbox_iframes ?? false;
+        const sandboxIframesExclusions = unique$1(settings.sandbox_iframes_exclusions ?? []);
         if (settings.convert_unsafe_embeds) {
             parser.addNodeFilter('object,embed', (nodes) => each$e(nodes, (node) => {
                 node.replace(createSafeEmbed({
@@ -18804,1351 +18924,2565 @@
         }
     };
 
-    /*! @license DOMPurify 3.2.4 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.2.4/LICENSE */
-
-    const {
-      entries,
-      setPrototypeOf,
-      isFrozen,
-      getPrototypeOf,
-      getOwnPropertyDescriptor
-    } = Object;
-    let {
-      freeze,
-      seal,
-      create: create$7
-    } = Object; // eslint-disable-line import/no-mutable-exports
-    let {
-      apply,
-      construct
-    } = typeof Reflect !== 'undefined' && Reflect;
-    if (!freeze) {
-      freeze = function freeze(x) {
-        return x;
-      };
+    /*! @license DOMPurify 3.5.0 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.0/LICENSE */
+    function _arrayLikeToArray(r, a) {
+    	(null == a || a > r.length) && (a = r.length);
+    	for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e];
+    	return n;
     }
-    if (!seal) {
-      seal = function seal(x) {
-        return x;
-      };
+    function _arrayWithHoles(r) {
+    	if (Array.isArray(r)) return r;
     }
-    if (!apply) {
-      apply = function apply(fun, thisValue, args) {
-        return fun.apply(thisValue, args);
-      };
+    function _iterableToArrayLimit(r, l) {
+    	var t = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"];
+    	if (null != t) {
+    		var e, n, i, u, a = [], f = true, o = false;
+    		try {
+    			if (i = (t = t.call(r)).next, 0 === l) ; else for (; !(f = (e = i.call(t)).done) && (a.push(e.value), a.length !== l); f = !0);
+    		} catch (r) {
+    			o = true, n = r;
+    		} finally {
+    			try {
+    				if (!f && null != t.return && (u = t.return(), Object(u) !== u)) return;
+    			} finally {
+    				if (o) throw n;
+    			}
+    		}
+    		return a;
+    	}
     }
-    if (!construct) {
-      construct = function construct(Func, args) {
-        return new Func(...args);
-      };
+    function _nonIterableRest() {
+    	throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
     }
+    /*! regenerator-runtime -- Copyright (c) 2014-present, Facebook, Inc. -- license (MIT): https://github.com/babel/babel/blob/main/packages/babel-helpers/LICENSE */
+    function _slicedToArray(r, e) {
+    	return _arrayWithHoles(r) || _iterableToArrayLimit(r, e) || _unsupportedIterableToArray(r, e) || _nonIterableRest();
+    }
+    function _unsupportedIterableToArray(r, a) {
+    	if (r) {
+    		if ("string" == typeof r) return _arrayLikeToArray(r, a);
+    		var t = {}.toString.call(r).slice(8, -1);
+    		return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0;
+    	}
+    }
+    const entries = Object.entries;
+    const objectKeys = Object.keys;
+    const setPrototypeOf = Object.setPrototypeOf;
+    const isFrozen = Object.isFrozen;
+    const getPrototypeOf = Object.getPrototypeOf;
+    const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+    let freeze = Object.freeze;
+    let seal = Object.seal;
+    let create$7 = Object.create;
+    let _ref = typeof Reflect !== "undefined" && Reflect;
+    let apply = _ref.apply;
+    let construct = _ref.construct;
+    if (!freeze) freeze = function freeze(x) {
+    	return x;
+    };
+    if (!seal) seal = function seal(x) {
+    	return x;
+    };
+    if (!apply) apply = function apply(func, thisArg) {
+    	for (var _len = arguments.length, args = new Array(_len > 2 ? _len - 2 : 0), _key = 2; _key < _len; _key++) args[_key - 2] = arguments[_key];
+    	return func.apply(thisArg, args);
+    };
+    if (!construct) construct = function construct(Func) {
+    	for (var _len2 = arguments.length, args = new Array(_len2 > 1 ? _len2 - 1 : 0), _key2 = 1; _key2 < _len2; _key2++) args[_key2 - 1] = arguments[_key2];
+    	return new Func(...args);
+    };
     const arrayForEach = unapply(Array.prototype.forEach);
     const arrayLastIndexOf = unapply(Array.prototype.lastIndexOf);
     const arrayPop = unapply(Array.prototype.pop);
     const arrayPush = unapply(Array.prototype.push);
+    const arraySlice = unapply(Array.prototype.slice);
     const arraySplice = unapply(Array.prototype.splice);
+    const arrayIsArray = Array.isArray;
+    const setCreate = unconstruct(Set);
+    const setAdd = unapply(Set.prototype.add);
+    const setHas = unapply(Set.prototype.has);
+    const setDelete = unapply(Set.prototype.delete);
+    const mapCreate = unconstruct(Map);
+    const mapGet = unapply(Map.prototype.get);
+    const mapSet = unapply(Map.prototype.set);
     const stringToLowerCase = unapply(String.prototype.toLowerCase);
     const stringToString = unapply(String.prototype.toString);
     const stringMatch = unapply(String.prototype.match);
     const stringReplace = unapply(String.prototype.replace);
     const stringIndexOf = unapply(String.prototype.indexOf);
     const stringTrim = unapply(String.prototype.trim);
+    const numberToString = unapply(Number.prototype.toString);
+    const booleanToString = unapply(Boolean.prototype.toString);
+    const bigintToString = typeof BigInt === "undefined" ? null : unapply(BigInt.prototype.toString);
+    const symbolToString = typeof Symbol === "undefined" ? null : unapply(Symbol.prototype.toString);
     const objectHasOwnProperty = unapply(Object.prototype.hasOwnProperty);
-    const regExpTest = unapply(RegExp.prototype.test);
+    const objectToString = unapply(Object.prototype.toString);
+    const regExpTestRaw = RegExp.prototype.test;
+    const regExpTest = function regExpTest(regExp, value) {
+    	if (regExp instanceof RegExp) regExp.lastIndex = 0;
+    	return apply(regExpTestRaw, regExp, [value]);
+    };
     const typeErrorCreate = unconstruct(TypeError);
     /**
-     * Creates a new function that calls the given function with a specified thisArg and arguments.
-     *
-     * @param func - The function to be wrapped and called.
-     * @returns A new function that calls the given function with a specified thisArg and arguments.
-     */
+    * Creates a new function that calls the given function with a specified thisArg and arguments.
+    *
+    * @param func - The function to be wrapped and called.
+    * @returns A new function that calls the given function with a specified thisArg and arguments.
+    */
     function unapply(func) {
-      return function (thisArg) {
-        for (var _len = arguments.length, args = new Array(_len > 1 ? _len - 1 : 0), _key = 1; _key < _len; _key++) {
-          args[_key - 1] = arguments[_key];
-        }
-        return apply(func, thisArg, args);
-      };
+    	return function(thisArg) {
+    		for (var _len3 = arguments.length, args = new Array(_len3 > 1 ? _len3 - 1 : 0), _key3 = 1; _key3 < _len3; _key3++) args[_key3 - 1] = arguments[_key3];
+    		return apply(func, thisArg, args);
+    	};
     }
     /**
-     * Creates a new function that constructs an instance of the given constructor function with the provided arguments.
-     *
-     * @param func - The constructor function to be wrapped and called.
-     * @returns A new function that constructs an instance of the given constructor function with the provided arguments.
-     */
-    function unconstruct(func) {
-      return function () {
-        for (var _len2 = arguments.length, args = new Array(_len2), _key2 = 0; _key2 < _len2; _key2++) {
-          args[_key2] = arguments[_key2];
-        }
-        return construct(func, args);
-      };
+    * Creates a new function that constructs an instance of the given constructor function with the provided arguments.
+    *
+    * @param func - The constructor function to be wrapped and called.
+    * @returns A new function that constructs an instance of the given constructor function with the provided arguments.
+    */
+    function unconstruct(Func) {
+    	return function() {
+    		for (var _len4 = arguments.length, args = new Array(_len4), _key4 = 0; _key4 < _len4; _key4++) args[_key4] = arguments[_key4];
+    		return construct(Func, args);
+    	};
     }
     /**
-     * Add properties to a lookup table
-     *
-     * @param set - The set to which elements will be added.
-     * @param array - The array containing elements to be added to the set.
-     * @param transformCaseFunc - An optional function to transform the case of each element before adding to the set.
-     * @returns The modified set with added elements.
-     */
+    * Add properties to a lookup table
+    *
+    * @param set - The set to which elements will be added.
+    * @param array - The array containing elements to be added to the set.
+    * @param transformCaseFunc - An optional function to transform the case of each element before adding to the set.
+    * @returns The modified set with added elements.
+    */
     function addToSet(set, array) {
-      let transformCaseFunc = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : stringToLowerCase;
-      if (setPrototypeOf) {
-        // Make 'in' and truthy checks like Boolean(set.constructor)
-        // independent of any properties defined on Object.prototype.
-        // Prevent prototype setters from intercepting set as a this value.
-        setPrototypeOf(set, null);
-      }
-      let l = array.length;
-      while (l--) {
-        let element = array[l];
-        if (typeof element === 'string') {
-          const lcElement = transformCaseFunc(element);
-          if (lcElement !== element) {
-            // Config presets (e.g. tags.js, attrs.js) are immutable.
-            if (!isFrozen(array)) {
-              array[l] = lcElement;
-            }
-            element = lcElement;
-          }
-        }
-        set[element] = true;
-      }
-      return set;
+    	let transformCaseFunc = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : stringToLowerCase;
+    	if (setPrototypeOf) setPrototypeOf(set, null);
+    	if (!arrayIsArray(array)) return set;
+    	let l = array.length;
+    	while (l--) {
+    		let element = array[l];
+    		if (typeof element === "string") {
+    			const lcElement = transformCaseFunc(element);
+    			if (lcElement !== element) {
+    				if (!isFrozen(array)) array[l] = lcElement;
+    				element = lcElement;
+    			}
+    		}
+    		set[element] = true;
+    	}
+    	return set;
     }
     /**
-     * Clean up an array to harden against CSPP
-     *
-     * @param array - The array to be cleaned.
-     * @returns The cleaned version of the array
-     */
+    * Clean up an array to harden against CSPP
+    *
+    * @param array - The array to be cleaned.
+    * @returns The cleaned version of the array
+    */
     function cleanArray(array) {
-      for (let index = 0; index < array.length; index++) {
-        const isPropertyExist = objectHasOwnProperty(array, index);
-        if (!isPropertyExist) {
-          array[index] = null;
-        }
-      }
-      return array;
+    	for (let index = 0; index < array.length; index++) if (!objectHasOwnProperty(array, index)) array[index] = null;
+    	return array;
     }
     /**
-     * Shallow clone an object
-     *
-     * @param object - The object to be cloned.
-     * @returns A new object that copies the original.
-     */
+    * Shallow clone an object
+    *
+    * @param object - The object to be cloned.
+    * @returns A new object that copies the original.
+    */
     function clone(object) {
-      const newObject = create$7(null);
-      for (const [property, value] of entries(object)) {
-        const isPropertyExist = objectHasOwnProperty(object, property);
-        if (isPropertyExist) {
-          if (Array.isArray(value)) {
-            newObject[property] = cleanArray(value);
-          } else if (value && typeof value === 'object' && value.constructor === Object) {
-            newObject[property] = clone(value);
-          } else {
-            newObject[property] = value;
-          }
-        }
-      }
-      return newObject;
+    	const newObject = create$7(null);
+    	for (const _ref2 of entries(object)) {
+    		var _ref3 = _slicedToArray(_ref2, 2);
+    		const property = _ref3[0];
+    		const value = _ref3[1];
+    		if (objectHasOwnProperty(object, property)) {
+    			if (arrayIsArray(value)) newObject[property] = cleanArray(value);
+    			else if (value && typeof value === "object" && value.constructor === Object) newObject[property] = clone(value);
+    			else newObject[property] = value;
+    		}
+    	}
+    	return newObject;
     }
     /**
-     * This method automatically checks if the prop is function or getter and behaves accordingly.
-     *
-     * @param object - The object to look up the getter function in its prototype chain.
-     * @param prop - The property name for which to find the getter function.
-     * @returns The getter function found in the prototype chain or a fallback function.
-     */
-    function lookupGetter(object, prop) {
-      while (object !== null) {
-        const desc = getOwnPropertyDescriptor(object, prop);
-        if (desc) {
-          if (desc.get) {
-            return unapply(desc.get);
-          }
-          if (typeof desc.value === 'function') {
-            return unapply(desc.value);
-          }
-        }
-        object = getPrototypeOf(object);
-      }
-      function fallbackValue() {
-        return null;
-      }
-      return fallbackValue;
+    * Copy a flat lookup table
+    *
+    * @param set - The set to copy.
+    * @returns A new prototype-free set with the same entries.
+    */
+    function cloneSet(set) {
+    	const newSet = create$7(null);
+    	const keys = objectKeys(set);
+    	let l = keys.length;
+    	while (l--) newSet[keys[l]] = set[keys[l]];
+    	return newSet;
     }
-
-    const html$1 = freeze(['a', 'abbr', 'acronym', 'address', 'area', 'article', 'aside', 'audio', 'b', 'bdi', 'bdo', 'big', 'blink', 'blockquote', 'body', 'br', 'button', 'canvas', 'caption', 'center', 'cite', 'code', 'col', 'colgroup', 'content', 'data', 'datalist', 'dd', 'decorator', 'del', 'details', 'dfn', 'dialog', 'dir', 'div', 'dl', 'dt', 'element', 'em', 'fieldset', 'figcaption', 'figure', 'font', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'header', 'hgroup', 'hr', 'html', 'i', 'img', 'input', 'ins', 'kbd', 'label', 'legend', 'li', 'main', 'map', 'mark', 'marquee', 'menu', 'menuitem', 'meter', 'nav', 'nobr', 'ol', 'optgroup', 'option', 'output', 'p', 'picture', 'pre', 'progress', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'section', 'select', 'shadow', 'small', 'source', 'spacer', 'span', 'strike', 'strong', 'style', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'template', 'textarea', 'tfoot', 'th', 'thead', 'time', 'tr', 'track', 'tt', 'u', 'ul', 'var', 'video', 'wbr']);
-    const svg$1 = freeze(['svg', 'a', 'altglyph', 'altglyphdef', 'altglyphitem', 'animatecolor', 'animatemotion', 'animatetransform', 'circle', 'clippath', 'defs', 'desc', 'ellipse', 'filter', 'font', 'g', 'glyph', 'glyphref', 'hkern', 'image', 'line', 'lineargradient', 'marker', 'mask', 'metadata', 'mpath', 'path', 'pattern', 'polygon', 'polyline', 'radialgradient', 'rect', 'stop', 'style', 'switch', 'symbol', 'text', 'textpath', 'title', 'tref', 'tspan', 'view', 'vkern']);
-    const svgFilters = freeze(['feBlend', 'feColorMatrix', 'feComponentTransfer', 'feComposite', 'feConvolveMatrix', 'feDiffuseLighting', 'feDisplacementMap', 'feDistantLight', 'feDropShadow', 'feFlood', 'feFuncA', 'feFuncB', 'feFuncG', 'feFuncR', 'feGaussianBlur', 'feImage', 'feMerge', 'feMergeNode', 'feMorphology', 'feOffset', 'fePointLight', 'feSpecularLighting', 'feSpotLight', 'feTile', 'feTurbulence']);
-    // List of SVG elements that are disallowed by default.
-    // We still need to know them so that we can do namespace
-    // checks properly in case one wants to add them to
-    // allow-list.
-    const svgDisallowed = freeze(['animate', 'color-profile', 'cursor', 'discard', 'font-face', 'font-face-format', 'font-face-name', 'font-face-src', 'font-face-uri', 'foreignobject', 'hatch', 'hatchpath', 'mesh', 'meshgradient', 'meshpatch', 'meshrow', 'missing-glyph', 'script', 'set', 'solidcolor', 'unknown', 'use']);
-    const mathMl$1 = freeze(['math', 'menclose', 'merror', 'mfenced', 'mfrac', 'mglyph', 'mi', 'mlabeledtr', 'mmultiscripts', 'mn', 'mo', 'mover', 'mpadded', 'mphantom', 'mroot', 'mrow', 'ms', 'mspace', 'msqrt', 'mstyle', 'msub', 'msup', 'msubsup', 'mtable', 'mtd', 'mtext', 'mtr', 'munder', 'munderover', 'mprescripts']);
-    // Similarly to SVG, we want to know all MathML elements,
-    // even those that we disallow by default.
-    const mathMlDisallowed = freeze(['maction', 'maligngroup', 'malignmark', 'mlongdiv', 'mscarries', 'mscarry', 'msgroup', 'mstack', 'msline', 'msrow', 'semantics', 'annotation', 'annotation-xml', 'mprescripts', 'none']);
-    const text = freeze(['#text']);
-
-    const html = freeze(['accept', 'action', 'align', 'alt', 'autocapitalize', 'autocomplete', 'autopictureinpicture', 'autoplay', 'background', 'bgcolor', 'border', 'capture', 'cellpadding', 'cellspacing', 'checked', 'cite', 'class', 'clear', 'color', 'cols', 'colspan', 'controls', 'controlslist', 'coords', 'crossorigin', 'datetime', 'decoding', 'default', 'dir', 'disabled', 'disablepictureinpicture', 'disableremoteplayback', 'download', 'draggable', 'enctype', 'enterkeyhint', 'face', 'for', 'headers', 'height', 'hidden', 'high', 'href', 'hreflang', 'id', 'inputmode', 'integrity', 'ismap', 'kind', 'label', 'lang', 'list', 'loading', 'loop', 'low', 'max', 'maxlength', 'media', 'method', 'min', 'minlength', 'multiple', 'muted', 'name', 'nonce', 'noshade', 'novalidate', 'nowrap', 'open', 'optimum', 'pattern', 'placeholder', 'playsinline', 'popover', 'popovertarget', 'popovertargetaction', 'poster', 'preload', 'pubdate', 'radiogroup', 'readonly', 'rel', 'required', 'rev', 'reversed', 'role', 'rows', 'rowspan', 'spellcheck', 'scope', 'selected', 'shape', 'size', 'sizes', 'span', 'srclang', 'start', 'src', 'srcset', 'step', 'style', 'summary', 'tabindex', 'title', 'translate', 'type', 'usemap', 'valign', 'value', 'width', 'wrap', 'xmlns', 'slot']);
-    const svg = freeze(['accent-height', 'accumulate', 'additive', 'alignment-baseline', 'amplitude', 'ascent', 'attributename', 'attributetype', 'azimuth', 'basefrequency', 'baseline-shift', 'begin', 'bias', 'by', 'class', 'clip', 'clippathunits', 'clip-path', 'clip-rule', 'color', 'color-interpolation', 'color-interpolation-filters', 'color-profile', 'color-rendering', 'cx', 'cy', 'd', 'dx', 'dy', 'diffuseconstant', 'direction', 'display', 'divisor', 'dur', 'edgemode', 'elevation', 'end', 'exponent', 'fill', 'fill-opacity', 'fill-rule', 'filter', 'filterunits', 'flood-color', 'flood-opacity', 'font-family', 'font-size', 'font-size-adjust', 'font-stretch', 'font-style', 'font-variant', 'font-weight', 'fx', 'fy', 'g1', 'g2', 'glyph-name', 'glyphref', 'gradientunits', 'gradienttransform', 'height', 'href', 'id', 'image-rendering', 'in', 'in2', 'intercept', 'k', 'k1', 'k2', 'k3', 'k4', 'kerning', 'keypoints', 'keysplines', 'keytimes', 'lang', 'lengthadjust', 'letter-spacing', 'kernelmatrix', 'kernelunitlength', 'lighting-color', 'local', 'marker-end', 'marker-mid', 'marker-start', 'markerheight', 'markerunits', 'markerwidth', 'maskcontentunits', 'maskunits', 'max', 'mask', 'media', 'method', 'mode', 'min', 'name', 'numoctaves', 'offset', 'operator', 'opacity', 'order', 'orient', 'orientation', 'origin', 'overflow', 'paint-order', 'path', 'pathlength', 'patterncontentunits', 'patterntransform', 'patternunits', 'points', 'preservealpha', 'preserveaspectratio', 'primitiveunits', 'r', 'rx', 'ry', 'radius', 'refx', 'refy', 'repeatcount', 'repeatdur', 'restart', 'result', 'rotate', 'scale', 'seed', 'shape-rendering', 'slope', 'specularconstant', 'specularexponent', 'spreadmethod', 'startoffset', 'stddeviation', 'stitchtiles', 'stop-color', 'stop-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-opacity', 'stroke', 'stroke-width', 'style', 'surfacescale', 'systemlanguage', 'tabindex', 'tablevalues', 'targetx', 'targety', 'transform', 'transform-origin', 'text-anchor', 'text-decoration', 'text-rendering', 'textlength', 'type', 'u1', 'u2', 'unicode', 'values', 'viewbox', 'visibility', 'version', 'vert-adv-y', 'vert-origin-x', 'vert-origin-y', 'width', 'word-spacing', 'wrap', 'writing-mode', 'xchannelselector', 'ychannelselector', 'x', 'x1', 'x2', 'xmlns', 'y', 'y1', 'y2', 'z', 'zoomandpan']);
-    const mathMl = freeze(['accent', 'accentunder', 'align', 'bevelled', 'close', 'columnsalign', 'columnlines', 'columnspan', 'denomalign', 'depth', 'dir', 'display', 'displaystyle', 'encoding', 'fence', 'frame', 'height', 'href', 'id', 'largeop', 'length', 'linethickness', 'lspace', 'lquote', 'mathbackground', 'mathcolor', 'mathsize', 'mathvariant', 'maxsize', 'minsize', 'movablelimits', 'notation', 'numalign', 'open', 'rowalign', 'rowlines', 'rowspacing', 'rowspan', 'rspace', 'rquote', 'scriptlevel', 'scriptminsize', 'scriptsizemultiplier', 'selection', 'separator', 'separators', 'stretchy', 'subscriptshift', 'supscriptshift', 'symmetric', 'voffset', 'width', 'xmlns']);
-    const xml = freeze(['xlink:href', 'xml:id', 'xlink:title', 'xml:space', 'xmlns:xlink']);
-
-    // eslint-disable-next-line unicorn/better-regex
-    const MUSTACHE_EXPR = seal(/\{\{[\w\W]*|[\w\W]*\}\}/gm); // Specify template detection regex for SAFE_FOR_TEMPLATES mode
-    const ERB_EXPR = seal(/<%[\w\W]*|[\w\W]*%>/gm);
-    const TMPLIT_EXPR = seal(/\$\{[\w\W]*/gm); // eslint-disable-line unicorn/better-regex
-    const DATA_ATTR = seal(/^data-[\-\w.\u00B7-\uFFFF]+$/); // eslint-disable-line no-useless-escape
-    const ARIA_ATTR = seal(/^aria-[\-\w]+$/); // eslint-disable-line no-useless-escape
-    const IS_ALLOWED_URI = seal(/^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i // eslint-disable-line no-useless-escape
-    );
+    /**
+    * Convert non-node values into strings without depending on direct property access.
+    *
+    * @param value - The value to stringify.
+    * @returns A string representation of the provided value.
+    */
+    function stringifyValue(value) {
+    	switch (typeof value) {
+    		case "string": return value;
+    		case "number": return numberToString(value);
+    		case "boolean": return booleanToString(value);
+    		case "bigint": return bigintToString ? bigintToString(value) : "0";
+    		case "symbol": return symbolToString ? symbolToString(value) : "Symbol()";
+    		case "undefined": return objectToString(value);
+    		case "function":
+    		case "object": {
+    			if (value === null) return objectToString(value);
+    			const valueAsRecord = value;
+    			const valueToString = lookupGetter(valueAsRecord, "toString");
+    			if (typeof valueToString === "function") {
+    				const stringified = valueToString(valueAsRecord);
+    				return typeof stringified === "string" ? stringified : objectToString(stringified);
+    			}
+    			return objectToString(value);
+    		}
+    		default: return objectToString(value);
+    	}
+    }
+    /**
+    * This method automatically checks if the prop is function or getter and behaves accordingly.
+    *
+    * @param object - The object to look up the getter function in its prototype chain.
+    * @param prop - The property name for which to find the getter function.
+    * @returns The getter function found in the prototype chain or a fallback function.
+    */
+    function lookupGetter(object, prop) {
+    	while (object !== null) {
+    		const desc = getOwnPropertyDescriptor(object, prop);
+    		if (desc) {
+    			if (desc.get) return unapply(desc.get);
+    			if (typeof desc.value === "function") return unapply(desc.value);
+    		}
+    		object = getPrototypeOf(object);
+    	}
+    	function fallbackValue() {
+    		return null;
+    	}
+    	return fallbackValue;
+    }
+    /**
+    * Like lookupGetter, but for accessor properties only, and returns null
+    * instead of a null-returning fallback when no getter exists on the chain.
+    * Lets a caller fall back to a direct property read in environments that
+    * lack the getter, where a fallback returning null would be indistinguishable
+    * from a legitimate null value (e.g. namespaceURI of a no-namespace element).
+    *
+    * @param object - The object (usually a prototype) to start the lookup at.
+    * @param prop - The accessor property name.
+    * @returns The unapplied getter, or null if none was found.
+    */
+    function lookupAccessor(object, prop) {
+    	while (object !== null) {
+    		const desc = getOwnPropertyDescriptor(object, prop);
+    		if (desc) return desc.get ? unapply(desc.get) : null;
+    		object = getPrototypeOf(object);
+    	}
+    	return null;
+    }
+    function isRegex(value) {
+    	if (!value) return false;
+    	try {
+    		regExpTest(value, "");
+    		return true;
+    	} catch (_unused) {
+    		return false;
+    	}
+    }
+    const html$1 = freeze([
+    	"a",
+    	"abbr",
+    	"acronym",
+    	"address",
+    	"area",
+    	"article",
+    	"aside",
+    	"audio",
+    	"b",
+    	"bdi",
+    	"bdo",
+    	"big",
+    	"blink",
+    	"blockquote",
+    	"body",
+    	"br",
+    	"button",
+    	"canvas",
+    	"caption",
+    	"center",
+    	"cite",
+    	"code",
+    	"col",
+    	"colgroup",
+    	"content",
+    	"data",
+    	"datalist",
+    	"dd",
+    	"decorator",
+    	"del",
+    	"details",
+    	"dfn",
+    	"dialog",
+    	"dir",
+    	"div",
+    	"dl",
+    	"dt",
+    	"element",
+    	"em",
+    	"fieldset",
+    	"figcaption",
+    	"figure",
+    	"font",
+    	"footer",
+    	"form",
+    	"h1",
+    	"h2",
+    	"h3",
+    	"h4",
+    	"h5",
+    	"h6",
+    	"head",
+    	"header",
+    	"hgroup",
+    	"hr",
+    	"html",
+    	"i",
+    	"img",
+    	"input",
+    	"ins",
+    	"kbd",
+    	"label",
+    	"legend",
+    	"li",
+    	"main",
+    	"map",
+    	"mark",
+    	"marquee",
+    	"menu",
+    	"menuitem",
+    	"meter",
+    	"nav",
+    	"nobr",
+    	"ol",
+    	"optgroup",
+    	"option",
+    	"output",
+    	"p",
+    	"picture",
+    	"pre",
+    	"progress",
+    	"q",
+    	"rp",
+    	"rt",
+    	"ruby",
+    	"s",
+    	"samp",
+    	"search",
+    	"section",
+    	"select",
+    	"shadow",
+    	"slot",
+    	"small",
+    	"source",
+    	"spacer",
+    	"span",
+    	"strike",
+    	"strong",
+    	"style",
+    	"sub",
+    	"summary",
+    	"sup",
+    	"table",
+    	"tbody",
+    	"td",
+    	"template",
+    	"textarea",
+    	"tfoot",
+    	"th",
+    	"thead",
+    	"time",
+    	"tr",
+    	"track",
+    	"tt",
+    	"u",
+    	"ul",
+    	"var",
+    	"video",
+    	"wbr"
+    ]);
+    const svg$1 = freeze([
+    	"svg",
+    	"a",
+    	"altglyph",
+    	"altglyphdef",
+    	"altglyphitem",
+    	"animatecolor",
+    	"animatemotion",
+    	"animatetransform",
+    	"circle",
+    	"clippath",
+    	"defs",
+    	"desc",
+    	"ellipse",
+    	"filter",
+    	"font",
+    	"g",
+    	"glyph",
+    	"glyphref",
+    	"hkern",
+    	"image",
+    	"line",
+    	"lineargradient",
+    	"marker",
+    	"mask",
+    	"metadata",
+    	"mpath",
+    	"path",
+    	"pattern",
+    	"polygon",
+    	"polyline",
+    	"radialgradient",
+    	"rect",
+    	"stop",
+    	"style",
+    	"switch",
+    	"symbol",
+    	"text",
+    	"textpath",
+    	"title",
+    	"tref",
+    	"tspan",
+    	"view",
+    	"vkern"
+    ]);
+    const svgFilters = freeze([
+    	"feBlend",
+    	"feColorMatrix",
+    	"feComponentTransfer",
+    	"feComposite",
+    	"feConvolveMatrix",
+    	"feDiffuseLighting",
+    	"feDisplacementMap",
+    	"feDistantLight",
+    	"feDropShadow",
+    	"feFlood",
+    	"feFuncA",
+    	"feFuncB",
+    	"feFuncG",
+    	"feFuncR",
+    	"feGaussianBlur",
+    	"feImage",
+    	"feMerge",
+    	"feMergeNode",
+    	"feMorphology",
+    	"feOffset",
+    	"fePointLight",
+    	"feSpecularLighting",
+    	"feSpotLight",
+    	"feTile",
+    	"feTurbulence"
+    ]);
+    const svgDisallowed = freeze([
+    	"animate",
+    	"color-profile",
+    	"cursor",
+    	"discard",
+    	"font-face",
+    	"font-face-format",
+    	"font-face-name",
+    	"font-face-src",
+    	"font-face-uri",
+    	"foreignobject",
+    	"hatch",
+    	"hatchpath",
+    	"mesh",
+    	"meshgradient",
+    	"meshpatch",
+    	"meshrow",
+    	"missing-glyph",
+    	"script",
+    	"set",
+    	"solidcolor",
+    	"unknown",
+    	"use"
+    ]);
+    const mathMl$1 = freeze([
+    	"math",
+    	"menclose",
+    	"merror",
+    	"mfenced",
+    	"mfrac",
+    	"mglyph",
+    	"mi",
+    	"mlabeledtr",
+    	"mmultiscripts",
+    	"mn",
+    	"mo",
+    	"mover",
+    	"mpadded",
+    	"mphantom",
+    	"mroot",
+    	"mrow",
+    	"ms",
+    	"mspace",
+    	"msqrt",
+    	"mstyle",
+    	"msub",
+    	"msup",
+    	"msubsup",
+    	"mtable",
+    	"mtd",
+    	"mtext",
+    	"mtr",
+    	"munder",
+    	"munderover",
+    	"mprescripts"
+    ]);
+    const mathMlDisallowed = freeze([
+    	"maction",
+    	"maligngroup",
+    	"malignmark",
+    	"mlongdiv",
+    	"mscarries",
+    	"mscarry",
+    	"msgroup",
+    	"mstack",
+    	"msline",
+    	"msrow",
+    	"semantics",
+    	"annotation",
+    	"annotation-xml",
+    	"mprescripts",
+    	"none"
+    ]);
+    const text = freeze(["#text"]);
+    const html = freeze([
+    	"accept",
+    	"action",
+    	"align",
+    	"alt",
+    	"autocapitalize",
+    	"autocomplete",
+    	"autopictureinpicture",
+    	"autoplay",
+    	"background",
+    	"bgcolor",
+    	"border",
+    	"capture",
+    	"cellpadding",
+    	"cellspacing",
+    	"checked",
+    	"cite",
+    	"class",
+    	"clear",
+    	"color",
+    	"cols",
+    	"colspan",
+    	"command",
+    	"commandfor",
+    	"controls",
+    	"controlslist",
+    	"coords",
+    	"crossorigin",
+    	"datetime",
+    	"decoding",
+    	"default",
+    	"dir",
+    	"disabled",
+    	"disablepictureinpicture",
+    	"disableremoteplayback",
+    	"download",
+    	"draggable",
+    	"enctype",
+    	"enterkeyhint",
+    	"exportparts",
+    	"face",
+    	"for",
+    	"headers",
+    	"height",
+    	"hidden",
+    	"high",
+    	"href",
+    	"hreflang",
+    	"id",
+    	"inert",
+    	"inputmode",
+    	"integrity",
+    	"ismap",
+    	"kind",
+    	"label",
+    	"lang",
+    	"list",
+    	"loading",
+    	"loop",
+    	"low",
+    	"max",
+    	"maxlength",
+    	"media",
+    	"method",
+    	"min",
+    	"minlength",
+    	"multiple",
+    	"muted",
+    	"name",
+    	"nonce",
+    	"noshade",
+    	"novalidate",
+    	"nowrap",
+    	"open",
+    	"optimum",
+    	"part",
+    	"pattern",
+    	"placeholder",
+    	"playsinline",
+    	"popover",
+    	"popovertarget",
+    	"popovertargetaction",
+    	"poster",
+    	"preload",
+    	"pubdate",
+    	"radiogroup",
+    	"readonly",
+    	"rel",
+    	"required",
+    	"rev",
+    	"reversed",
+    	"role",
+    	"rows",
+    	"rowspan",
+    	"spellcheck",
+    	"scope",
+    	"selected",
+    	"shape",
+    	"size",
+    	"sizes",
+    	"slot",
+    	"span",
+    	"srclang",
+    	"start",
+    	"src",
+    	"srcset",
+    	"step",
+    	"style",
+    	"summary",
+    	"tabindex",
+    	"title",
+    	"translate",
+    	"type",
+    	"usemap",
+    	"valign",
+    	"value",
+    	"width",
+    	"wrap",
+    	"xmlns"
+    ]);
+    const svg = freeze([
+    	"accent-height",
+    	"accumulate",
+    	"additive",
+    	"alignment-baseline",
+    	"amplitude",
+    	"ascent",
+    	"attributename",
+    	"attributetype",
+    	"azimuth",
+    	"basefrequency",
+    	"baseline-shift",
+    	"begin",
+    	"bias",
+    	"by",
+    	"class",
+    	"clip",
+    	"clippathunits",
+    	"clip-path",
+    	"clip-rule",
+    	"color",
+    	"color-interpolation",
+    	"color-interpolation-filters",
+    	"color-profile",
+    	"color-rendering",
+    	"cx",
+    	"cy",
+    	"d",
+    	"dx",
+    	"dy",
+    	"diffuseconstant",
+    	"direction",
+    	"display",
+    	"divisor",
+    	"dominant-baseline",
+    	"dur",
+    	"edgemode",
+    	"elevation",
+    	"end",
+    	"exponent",
+    	"fill",
+    	"fill-opacity",
+    	"fill-rule",
+    	"filter",
+    	"filterunits",
+    	"flood-color",
+    	"flood-opacity",
+    	"font-family",
+    	"font-size",
+    	"font-size-adjust",
+    	"font-stretch",
+    	"font-style",
+    	"font-variant",
+    	"font-weight",
+    	"fx",
+    	"fy",
+    	"g1",
+    	"g2",
+    	"glyph-name",
+    	"glyphref",
+    	"gradientunits",
+    	"gradienttransform",
+    	"height",
+    	"href",
+    	"id",
+    	"image-rendering",
+    	"in",
+    	"in2",
+    	"intercept",
+    	"k",
+    	"k1",
+    	"k2",
+    	"k3",
+    	"k4",
+    	"kerning",
+    	"keypoints",
+    	"keysplines",
+    	"keytimes",
+    	"lang",
+    	"lengthadjust",
+    	"letter-spacing",
+    	"kernelmatrix",
+    	"kernelunitlength",
+    	"lighting-color",
+    	"local",
+    	"marker-end",
+    	"marker-mid",
+    	"marker-start",
+    	"markerheight",
+    	"markerunits",
+    	"markerwidth",
+    	"maskcontentunits",
+    	"maskunits",
+    	"max",
+    	"mask",
+    	"mask-type",
+    	"media",
+    	"method",
+    	"mode",
+    	"min",
+    	"name",
+    	"numoctaves",
+    	"offset",
+    	"operator",
+    	"opacity",
+    	"order",
+    	"orient",
+    	"orientation",
+    	"origin",
+    	"overflow",
+    	"paint-order",
+    	"path",
+    	"pathlength",
+    	"patterncontentunits",
+    	"patterntransform",
+    	"patternunits",
+    	"pointer-events",
+    	"points",
+    	"preservealpha",
+    	"preserveaspectratio",
+    	"primitiveunits",
+    	"r",
+    	"rx",
+    	"ry",
+    	"radius",
+    	"refx",
+    	"refy",
+    	"repeatcount",
+    	"repeatdur",
+    	"restart",
+    	"result",
+    	"rotate",
+    	"scale",
+    	"seed",
+    	"shape-rendering",
+    	"slope",
+    	"specularconstant",
+    	"specularexponent",
+    	"spreadmethod",
+    	"startoffset",
+    	"stddeviation",
+    	"stitchtiles",
+    	"stop-color",
+    	"stop-opacity",
+    	"stroke-dasharray",
+    	"stroke-dashoffset",
+    	"stroke-linecap",
+    	"stroke-linejoin",
+    	"stroke-miterlimit",
+    	"stroke-opacity",
+    	"stroke",
+    	"stroke-width",
+    	"style",
+    	"surfacescale",
+    	"systemlanguage",
+    	"tabindex",
+    	"tablevalues",
+    	"targetx",
+    	"targety",
+    	"transform",
+    	"transform-origin",
+    	"text-anchor",
+    	"text-decoration",
+    	"text-orientation",
+    	"text-rendering",
+    	"textlength",
+    	"type",
+    	"u1",
+    	"u2",
+    	"unicode",
+    	"values",
+    	"vector-effect",
+    	"viewbox",
+    	"visibility",
+    	"version",
+    	"vert-adv-y",
+    	"vert-origin-x",
+    	"vert-origin-y",
+    	"width",
+    	"word-spacing",
+    	"wrap",
+    	"writing-mode",
+    	"xchannelselector",
+    	"ychannelselector",
+    	"x",
+    	"x1",
+    	"x2",
+    	"xmlns",
+    	"y",
+    	"y1",
+    	"y2",
+    	"z",
+    	"zoomandpan"
+    ]);
+    const mathMl = freeze([
+    	"accent",
+    	"accentunder",
+    	"align",
+    	"bevelled",
+    	"close",
+    	"columnalign",
+    	"columnlines",
+    	"columnspacing",
+    	"columnspan",
+    	"denomalign",
+    	"depth",
+    	"dir",
+    	"display",
+    	"displaystyle",
+    	"encoding",
+    	"fence",
+    	"frame",
+    	"height",
+    	"href",
+    	"id",
+    	"largeop",
+    	"length",
+    	"linethickness",
+    	"lquote",
+    	"lspace",
+    	"mathbackground",
+    	"mathcolor",
+    	"mathsize",
+    	"mathvariant",
+    	"maxsize",
+    	"minsize",
+    	"movablelimits",
+    	"notation",
+    	"numalign",
+    	"open",
+    	"rowalign",
+    	"rowlines",
+    	"rowspacing",
+    	"rowspan",
+    	"rspace",
+    	"rquote",
+    	"scriptlevel",
+    	"scriptminsize",
+    	"scriptsizemultiplier",
+    	"selection",
+    	"separator",
+    	"separators",
+    	"stretchy",
+    	"subscriptshift",
+    	"supscriptshift",
+    	"symmetric",
+    	"voffset",
+    	"width",
+    	"xmlns"
+    ]);
+    const xml = freeze([
+    	"xlink:href",
+    	"xml:id",
+    	"xlink:title",
+    	"xml:space",
+    	"xmlns:xlink"
+    ]);
+    const MUSTACHE_EXPR = seal(/{{[\w\W]*|^[\w\W]*}}/g);
+    const ERB_EXPR = seal(/<%[\w\W]*|^[\w\W]*%>/g);
+    const TMPLIT_EXPR = seal(/\${[\w\W]*/g);
+    const TMPL_MARKER = seal(/{{|}}|\${|<%|%>/);
+    const NON_WHITESPACE = seal(/[^\t\n\f\r ]/);
+    const NUL = seal(/\u0000/g);
+    const DATA_ATTR = seal(/^data-[\-\w.\u00B7-\uFFFF]+$/);
+    const ARIA_ATTR = seal(/^aria-[\-\w]+$/);
+    const IS_ALLOWED_URI = seal(/^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i);
     const IS_SCRIPT_OR_DATA = seal(/^(?:\w+script|data):/i);
-    const ATTR_WHITESPACE = seal(/[\u0000-\u0020\u00A0\u1680\u180E\u2000-\u2029\u205F\u3000]/g // eslint-disable-line no-control-regex
-    );
+    const ATTR_WHITESPACE = seal(/[\u0000-\u0020\u00A0\u1680\u180E\u2000-\u2029\u205F\u3000]/g);
     const DOCTYPE_NAME = seal(/^html$/i);
     const CUSTOM_ELEMENT = seal(/^[a-z][.\w]*(-[.\w]+)+$/i);
-
-    var EXPRESSIONS = /*#__PURE__*/Object.freeze({
-      __proto__: null,
-      ARIA_ATTR: ARIA_ATTR,
-      ATTR_WHITESPACE: ATTR_WHITESPACE,
-      CUSTOM_ELEMENT: CUSTOM_ELEMENT,
-      DATA_ATTR: DATA_ATTR,
-      DOCTYPE_NAME: DOCTYPE_NAME,
-      ERB_EXPR: ERB_EXPR,
-      IS_ALLOWED_URI: IS_ALLOWED_URI,
-      IS_SCRIPT_OR_DATA: IS_SCRIPT_OR_DATA,
-      MUSTACHE_EXPR: MUSTACHE_EXPR,
-      TMPLIT_EXPR: TMPLIT_EXPR
-    });
-
-    /* eslint-disable @typescript-eslint/indent */
-    // https://developer.mozilla.org/en-US/docs/Web/API/Node/nodeType
+    const ELEMENT_MARKUP_PROBE = seal(/<[/\w!]/g);
+    const COMMENT_MARKUP_PROBE = seal(/<[/\w]/g);
+    const COMMENT_UNSAFE = seal(/<[/\w]|^-?>|--!?>|<!-$/g);
+    const FALLBACK_TAG_CLOSE = seal(/<\/no(script|embed|frames)/i);
+    const SELF_CLOSING_TAG = seal(/\/>/i);
+    const ATTR_VALUE_BREAKOUT = seal(/((--!?|])>)|<\/(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)/i);
+    const LEADING_WHITESPACE = seal(/^[\r\n\t ]+/);
     const NODE_TYPE = {
-      element: 1,
-      attribute: 2,
-      text: 3,
-      cdataSection: 4,
-      entityReference: 5,
-      // Deprecated
-      entityNode: 6,
-      // Deprecated
-      progressingInstruction: 7,
-      comment: 8,
-      document: 9,
-      documentType: 10,
-      documentFragment: 11,
-      notation: 12 // Deprecated
+    	element: 1,
+    	text: 3,
+    	processingInstruction: 7,
+    	comment: 8,
+    	document: 9,
+    	documentFragment: 11
     };
+    const LITERAL_TEXT_ELEMENTS = freeze(addToSet({}, [
+    	"style",
+    	"script",
+    	"xmp",
+    	"iframe",
+    	"noembed",
+    	"noframes",
+    	"plaintext",
+    	"noscript"
+    ]));
+    const ESCAPABLE_TEXT_ELEMENTS = freeze(addToSet({}, ["textarea", "title"]));
+    const VOID_ELEMENTS = freeze(addToSet({}, [
+    	"area",
+    	"base",
+    	"basefont",
+    	"bgsound",
+    	"br",
+    	"col",
+    	"embed",
+    	"frame",
+    	"hr",
+    	"img",
+    	"input",
+    	"keygen",
+    	"link",
+    	"meta",
+    	"param",
+    	"source",
+    	"track",
+    	"wbr"
+    ]));
     const getGlobal = function getGlobal() {
-      return typeof window === 'undefined' ? null : window;
+    	return typeof window === "undefined" ? null : window;
     };
     /**
-     * Creates a no-op policy for internal use only.
-     * Don't export this function outside this module!
-     * @param trustedTypes The policy factory.
-     * @param purifyHostElement The Script element used to load DOMPurify (to determine policy name suffix).
-     * @return The policy created (or null, if Trusted Types
-     * are not supported or creating the policy failed).
-     */
+    * Creates a no-op policy for internal use only.
+    * Don't export this function outside this module!
+    * @param trustedTypes The policy factory.
+    * @param purifyHostElement The Script element used to load DOMPurify (to determine policy name suffix).
+    * @return The policy created (or null, if Trusted Types
+    * are not supported or creating the policy failed).
+    */
     const _createTrustedTypesPolicy = function _createTrustedTypesPolicy(trustedTypes, purifyHostElement) {
-      if (typeof trustedTypes !== 'object' || typeof trustedTypes.createPolicy !== 'function') {
-        return null;
-      }
-      // Allow the callers to control the unique policy name
-      // by adding a data-tt-policy-suffix to the script element with the DOMPurify.
-      // Policy creation with duplicate names throws in Trusted Types.
-      let suffix = null;
-      const ATTR_NAME = 'data-tt-policy-suffix';
-      if (purifyHostElement && purifyHostElement.hasAttribute(ATTR_NAME)) {
-        suffix = purifyHostElement.getAttribute(ATTR_NAME);
-      }
-      const policyName = 'dompurify' + (suffix ? '#' + suffix : '');
-      try {
-        return trustedTypes.createPolicy(policyName, {
-          createHTML(html) {
-            return html;
-          },
-          createScriptURL(scriptUrl) {
-            return scriptUrl;
-          }
-        });
-      } catch (_) {
-        // Policy creation failed (most likely another DOMPurify script has
-        // already run). Skip creating the policy, as this will only cause errors
-        // if TT are enforced.
-        console.warn('TrustedTypes policy ' + policyName + ' could not be created.');
-        return null;
-      }
+    	if (typeof trustedTypes !== "object" || typeof trustedTypes.createPolicy !== "function") return null;
+    	let suffix = null;
+    	const ATTR_NAME = "data-tt-policy-suffix";
+    	if (purifyHostElement && purifyHostElement.hasAttribute(ATTR_NAME)) suffix = purifyHostElement.getAttribute(ATTR_NAME);
+    	const policyName = "dompurify" + (suffix ? "#" + suffix : "");
+    	try {
+    		return trustedTypes.createPolicy(policyName, {
+    			createHTML(html) {
+    				return html;
+    			},
+    			createScriptURL(scriptUrl) {
+    				return scriptUrl;
+    			}
+    		});
+    	} catch (_) {
+    		console.warn("TrustedTypes policy " + policyName + " could not be created.");
+    		return null;
+    	}
     };
     const _createHooksMap = function _createHooksMap() {
-      return {
-        afterSanitizeAttributes: [],
-        afterSanitizeElements: [],
-        afterSanitizeShadowDOM: [],
-        beforeSanitizeAttributes: [],
-        beforeSanitizeElements: [],
-        beforeSanitizeShadowDOM: [],
-        uponSanitizeAttribute: [],
-        uponSanitizeElement: [],
-        uponSanitizeShadowNode: []
-      };
+    	return {
+    		afterSanitizeAttributes: [],
+    		afterSanitizeElements: [],
+    		afterSanitizeShadowDOM: [],
+    		beforeSanitizeAttributes: [],
+    		beforeSanitizeElements: [],
+    		beforeSanitizeShadowDOM: [],
+    		uponSanitizeAttribute: [],
+    		uponSanitizeElement: [],
+    		uponSanitizeShadowNode: []
+    	};
+    };
+    /**
+    * Resolve a set-valued configuration option.
+    *
+    * @param cfg the cloned, prototype-free configuration object
+    * @param key the configuration property to read
+    * @param fallback the set to use when the option is absent or not an array
+    * @param options case transform, and an optional base set to extend a copy of
+    * @returns a fresh set built from cfg[key], or the fallback
+    */
+    const _resolveSetOption = function _resolveSetOption(cfg, key, fallback, options) {
+    	return objectHasOwnProperty(cfg, key) && arrayIsArray(cfg[key]) ? addToSet(options.base ? cloneSet(options.base) : {}, cfg[key], options.transform) : fallback;
+    };
+    /**
+    * Resolve an object-valued configuration option.
+    *
+    * @param cfg the cloned, prototype-free configuration object
+    * @param key the configuration property to read
+    * @param fallback the read-only value to use when the option is absent
+    * @returns a prototype-free clone of cfg[key], or the fallback
+    */
+    const _resolveObjectOption = function _resolveObjectOption(cfg, key, fallback) {
+    	const value = objectHasOwnProperty(cfg, key) ? cfg[key] : void 0;
+    	return value && typeof value === "object" ? clone(value) : fallback;
     };
     function createDOMPurify() {
-      let window = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : getGlobal();
-      const DOMPurify = root => createDOMPurify(root);
-      DOMPurify.version = '3.2.4';
-      DOMPurify.removed = [];
-      if (!window || !window.document || window.document.nodeType !== NODE_TYPE.document || !window.Element) {
-        // Not running in a browser, provide a factory function
-        // so that you can pass your own Window
-        DOMPurify.isSupported = false;
-        return DOMPurify;
-      }
-      let {
-        document
-      } = window;
-      const originalDocument = document;
-      const currentScript = originalDocument.currentScript;
-      const {
-        DocumentFragment,
-        HTMLTemplateElement,
-        Node,
-        Element,
-        NodeFilter,
-        NamedNodeMap = window.NamedNodeMap || window.MozNamedAttrMap,
-        HTMLFormElement,
-        DOMParser,
-        trustedTypes
-      } = window;
-      const ElementPrototype = Element.prototype;
-      const cloneNode = lookupGetter(ElementPrototype, 'cloneNode');
-      const remove = lookupGetter(ElementPrototype, 'remove');
-      const getNextSibling = lookupGetter(ElementPrototype, 'nextSibling');
-      const getChildNodes = lookupGetter(ElementPrototype, 'childNodes');
-      const getParentNode = lookupGetter(ElementPrototype, 'parentNode');
-      // As per issue #47, the web-components registry is inherited by a
-      // new document created via createHTMLDocument. As per the spec
-      // (http://w3c.github.io/webcomponents/spec/custom/#creating-and-passing-registries)
-      // a new empty registry is used when creating a template contents owner
-      // document, so we use that as our parent document to ensure nothing
-      // is inherited.
-      if (typeof HTMLTemplateElement === 'function') {
-        const template = document.createElement('template');
-        if (template.content && template.content.ownerDocument) {
-          document = template.content.ownerDocument;
-        }
-      }
-      let trustedTypesPolicy;
-      let emptyHTML = '';
-      const {
-        implementation,
-        createNodeIterator,
-        createDocumentFragment,
-        getElementsByTagName
-      } = document;
-      const {
-        importNode
-      } = originalDocument;
-      let hooks = _createHooksMap();
-      /**
-       * Expose whether this browser supports running the full DOMPurify.
-       */
-      DOMPurify.isSupported = typeof entries === 'function' && typeof getParentNode === 'function' && implementation && implementation.createHTMLDocument !== undefined;
-      const {
-        MUSTACHE_EXPR,
-        ERB_EXPR,
-        TMPLIT_EXPR,
-        DATA_ATTR,
-        ARIA_ATTR,
-        IS_SCRIPT_OR_DATA,
-        ATTR_WHITESPACE,
-        CUSTOM_ELEMENT
-      } = EXPRESSIONS;
-      let {
-        IS_ALLOWED_URI: IS_ALLOWED_URI$1
-      } = EXPRESSIONS;
-      /**
-       * We consider the elements and attributes below to be safe. Ideally
-       * don't add any new ones but feel free to remove unwanted ones.
-       */
-      /* allowed element names */
-      let ALLOWED_TAGS = null;
-      const DEFAULT_ALLOWED_TAGS = addToSet({}, [...html$1, ...svg$1, ...svgFilters, ...mathMl$1, ...text]);
-      /* Allowed attribute names */
-      let ALLOWED_ATTR = null;
-      const DEFAULT_ALLOWED_ATTR = addToSet({}, [...html, ...svg, ...mathMl, ...xml]);
-      /*
-       * Configure how DOMPurify should handle custom elements and their attributes as well as customized built-in elements.
-       * @property {RegExp|Function|null} tagNameCheck one of [null, regexPattern, predicate]. Default: `null` (disallow any custom elements)
-       * @property {RegExp|Function|null} attributeNameCheck one of [null, regexPattern, predicate]. Default: `null` (disallow any attributes not on the allow list)
-       * @property {boolean} allowCustomizedBuiltInElements allow custom elements derived from built-ins if they pass CUSTOM_ELEMENT_HANDLING.tagNameCheck. Default: `false`.
-       */
-      let CUSTOM_ELEMENT_HANDLING = Object.seal(create$7(null, {
-        tagNameCheck: {
-          writable: true,
-          configurable: false,
-          enumerable: true,
-          value: null
-        },
-        attributeNameCheck: {
-          writable: true,
-          configurable: false,
-          enumerable: true,
-          value: null
-        },
-        allowCustomizedBuiltInElements: {
-          writable: true,
-          configurable: false,
-          enumerable: true,
-          value: false
-        }
-      }));
-      /* Explicitly forbidden tags (overrides ALLOWED_TAGS/ADD_TAGS) */
-      let FORBID_TAGS = null;
-      /* Explicitly forbidden attributes (overrides ALLOWED_ATTR/ADD_ATTR) */
-      let FORBID_ATTR = null;
-      /* Decide if ARIA attributes are okay */
-      let ALLOW_ARIA_ATTR = true;
-      /* Decide if custom data attributes are okay */
-      let ALLOW_DATA_ATTR = true;
-      /* Decide if unknown protocols are okay */
-      let ALLOW_UNKNOWN_PROTOCOLS = false;
-      /* Decide if self-closing tags in attributes are allowed.
-       * Usually removed due to a mXSS issue in jQuery 3.0 */
-      let ALLOW_SELF_CLOSE_IN_ATTR = true;
-      /* Output should be safe for common template engines.
-       * This means, DOMPurify removes data attributes, mustaches and ERB
-       */
-      let SAFE_FOR_TEMPLATES = false;
-      /* Output should be safe even for XML used within HTML and alike.
-       * This means, DOMPurify removes comments when containing risky content.
-       */
-      let SAFE_FOR_XML = true;
-      /* Decide if document with <html>... should be returned */
-      let WHOLE_DOCUMENT = false;
-      /* Track whether config is already set on this instance of DOMPurify. */
-      let SET_CONFIG = false;
-      /* Decide if all elements (e.g. style, script) must be children of
-       * document.body. By default, browsers might move them to document.head */
-      let FORCE_BODY = false;
-      /* Decide if a DOM `HTMLBodyElement` should be returned, instead of a html
-       * string (or a TrustedHTML object if Trusted Types are supported).
-       * If `WHOLE_DOCUMENT` is enabled a `HTMLHtmlElement` will be returned instead
-       */
-      let RETURN_DOM = false;
-      /* Decide if a DOM `DocumentFragment` should be returned, instead of a html
-       * string  (or a TrustedHTML object if Trusted Types are supported) */
-      let RETURN_DOM_FRAGMENT = false;
-      /* Try to return a Trusted Type object instead of a string, return a string in
-       * case Trusted Types are not supported  */
-      let RETURN_TRUSTED_TYPE = false;
-      /* Output should be free from DOM clobbering attacks?
-       * This sanitizes markups named with colliding, clobberable built-in DOM APIs.
-       */
-      let SANITIZE_DOM = true;
-      /* Achieve full DOM Clobbering protection by isolating the namespace of named
-       * properties and JS variables, mitigating attacks that abuse the HTML/DOM spec rules.
-       *
-       * HTML/DOM spec rules that enable DOM Clobbering:
-       *   - Named Access on Window (§7.3.3)
-       *   - DOM Tree Accessors (§3.1.5)
-       *   - Form Element Parent-Child Relations (§4.10.3)
-       *   - Iframe srcdoc / Nested WindowProxies (§4.8.5)
-       *   - HTMLCollection (§4.2.10.2)
-       *
-       * Namespace isolation is implemented by prefixing `id` and `name` attributes
-       * with a constant string, i.e., `user-content-`
-       */
-      let SANITIZE_NAMED_PROPS = false;
-      const SANITIZE_NAMED_PROPS_PREFIX = 'user-content-';
-      /* Keep element content when removing element? */
-      let KEEP_CONTENT = true;
-      /* If a `Node` is passed to sanitize(), then performs sanitization in-place instead
-       * of importing it into a new Document and returning a sanitized copy */
-      let IN_PLACE = false;
-      /* Allow usage of profiles like html, svg and mathMl */
-      let USE_PROFILES = {};
-      /* Tags to ignore content of when KEEP_CONTENT is true */
-      let FORBID_CONTENTS = null;
-      const DEFAULT_FORBID_CONTENTS = addToSet({}, ['annotation-xml', 'audio', 'colgroup', 'desc', 'foreignobject', 'head', 'iframe', 'math', 'mi', 'mn', 'mo', 'ms', 'mtext', 'noembed', 'noframes', 'noscript', 'plaintext', 'script', 'style', 'svg', 'template', 'thead', 'title', 'video', 'xmp']);
-      /* Tags that are safe for data: URIs */
-      let DATA_URI_TAGS = null;
-      const DEFAULT_DATA_URI_TAGS = addToSet({}, ['audio', 'video', 'img', 'source', 'image', 'track']);
-      /* Attributes safe for values like "javascript:" */
-      let URI_SAFE_ATTRIBUTES = null;
-      const DEFAULT_URI_SAFE_ATTRIBUTES = addToSet({}, ['alt', 'class', 'for', 'id', 'label', 'name', 'pattern', 'placeholder', 'role', 'summary', 'title', 'value', 'style', 'xmlns']);
-      const MATHML_NAMESPACE = 'http://www.w3.org/1998/Math/MathML';
-      const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-      const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-      /* Document namespace */
-      let NAMESPACE = HTML_NAMESPACE;
-      let IS_EMPTY_INPUT = false;
-      /* Allowed XHTML+XML namespaces */
-      let ALLOWED_NAMESPACES = null;
-      const DEFAULT_ALLOWED_NAMESPACES = addToSet({}, [MATHML_NAMESPACE, SVG_NAMESPACE, HTML_NAMESPACE], stringToString);
-      let MATHML_TEXT_INTEGRATION_POINTS = addToSet({}, ['mi', 'mo', 'mn', 'ms', 'mtext']);
-      let HTML_INTEGRATION_POINTS = addToSet({}, ['annotation-xml']);
-      // Certain elements are allowed in both SVG and HTML
-      // namespace. We need to specify them explicitly
-      // so that they don't get erroneously deleted from
-      // HTML namespace.
-      const COMMON_SVG_AND_HTML_ELEMENTS = addToSet({}, ['title', 'style', 'font', 'a', 'script']);
-      /* Parsing of strict XHTML documents */
-      let PARSER_MEDIA_TYPE = null;
-      const SUPPORTED_PARSER_MEDIA_TYPES = ['application/xhtml+xml', 'text/html'];
-      const DEFAULT_PARSER_MEDIA_TYPE = 'text/html';
-      let transformCaseFunc = null;
-      /* Keep a reference to config to pass to hooks */
-      let CONFIG = null;
-      /* Ideally, do not touch anything below this line */
-      /* ______________________________________________ */
-      const formElement = document.createElement('form');
-      const isRegexOrFunction = function isRegexOrFunction(testValue) {
-        return testValue instanceof RegExp || testValue instanceof Function;
-      };
-      /**
-       * _parseConfig
-       *
-       * @param cfg optional config literal
-       */
-      // eslint-disable-next-line complexity
-      const _parseConfig = function _parseConfig() {
-        let cfg = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : {};
-        if (CONFIG && CONFIG === cfg) {
-          return;
-        }
-        /* Shield configuration object from tampering */
-        if (!cfg || typeof cfg !== 'object') {
-          cfg = {};
-        }
-        /* Shield configuration object from prototype pollution */
-        cfg = clone(cfg);
-        PARSER_MEDIA_TYPE =
-        // eslint-disable-next-line unicorn/prefer-includes
-        SUPPORTED_PARSER_MEDIA_TYPES.indexOf(cfg.PARSER_MEDIA_TYPE) === -1 ? DEFAULT_PARSER_MEDIA_TYPE : cfg.PARSER_MEDIA_TYPE;
-        // HTML tags and attributes are not case-sensitive, converting to lowercase. Keeping XHTML as is.
-        transformCaseFunc = PARSER_MEDIA_TYPE === 'application/xhtml+xml' ? stringToString : stringToLowerCase;
-        /* Set configuration parameters */
-        ALLOWED_TAGS = objectHasOwnProperty(cfg, 'ALLOWED_TAGS') ? addToSet({}, cfg.ALLOWED_TAGS, transformCaseFunc) : DEFAULT_ALLOWED_TAGS;
-        ALLOWED_ATTR = objectHasOwnProperty(cfg, 'ALLOWED_ATTR') ? addToSet({}, cfg.ALLOWED_ATTR, transformCaseFunc) : DEFAULT_ALLOWED_ATTR;
-        ALLOWED_NAMESPACES = objectHasOwnProperty(cfg, 'ALLOWED_NAMESPACES') ? addToSet({}, cfg.ALLOWED_NAMESPACES, stringToString) : DEFAULT_ALLOWED_NAMESPACES;
-        URI_SAFE_ATTRIBUTES = objectHasOwnProperty(cfg, 'ADD_URI_SAFE_ATTR') ? addToSet(clone(DEFAULT_URI_SAFE_ATTRIBUTES), cfg.ADD_URI_SAFE_ATTR, transformCaseFunc) : DEFAULT_URI_SAFE_ATTRIBUTES;
-        DATA_URI_TAGS = objectHasOwnProperty(cfg, 'ADD_DATA_URI_TAGS') ? addToSet(clone(DEFAULT_DATA_URI_TAGS), cfg.ADD_DATA_URI_TAGS, transformCaseFunc) : DEFAULT_DATA_URI_TAGS;
-        FORBID_CONTENTS = objectHasOwnProperty(cfg, 'FORBID_CONTENTS') ? addToSet({}, cfg.FORBID_CONTENTS, transformCaseFunc) : DEFAULT_FORBID_CONTENTS;
-        FORBID_TAGS = objectHasOwnProperty(cfg, 'FORBID_TAGS') ? addToSet({}, cfg.FORBID_TAGS, transformCaseFunc) : {};
-        FORBID_ATTR = objectHasOwnProperty(cfg, 'FORBID_ATTR') ? addToSet({}, cfg.FORBID_ATTR, transformCaseFunc) : {};
-        USE_PROFILES = objectHasOwnProperty(cfg, 'USE_PROFILES') ? cfg.USE_PROFILES : false;
-        ALLOW_ARIA_ATTR = cfg.ALLOW_ARIA_ATTR !== false; // Default true
-        ALLOW_DATA_ATTR = cfg.ALLOW_DATA_ATTR !== false; // Default true
-        ALLOW_UNKNOWN_PROTOCOLS = cfg.ALLOW_UNKNOWN_PROTOCOLS || false; // Default false
-        ALLOW_SELF_CLOSE_IN_ATTR = cfg.ALLOW_SELF_CLOSE_IN_ATTR !== false; // Default true
-        SAFE_FOR_TEMPLATES = cfg.SAFE_FOR_TEMPLATES || false; // Default false
-        SAFE_FOR_XML = cfg.SAFE_FOR_XML !== false; // Default true
-        WHOLE_DOCUMENT = cfg.WHOLE_DOCUMENT || false; // Default false
-        RETURN_DOM = cfg.RETURN_DOM || false; // Default false
-        RETURN_DOM_FRAGMENT = cfg.RETURN_DOM_FRAGMENT || false; // Default false
-        RETURN_TRUSTED_TYPE = cfg.RETURN_TRUSTED_TYPE || false; // Default false
-        FORCE_BODY = cfg.FORCE_BODY || false; // Default false
-        SANITIZE_DOM = cfg.SANITIZE_DOM !== false; // Default true
-        SANITIZE_NAMED_PROPS = cfg.SANITIZE_NAMED_PROPS || false; // Default false
-        KEEP_CONTENT = cfg.KEEP_CONTENT !== false; // Default true
-        IN_PLACE = cfg.IN_PLACE || false; // Default false
-        IS_ALLOWED_URI$1 = cfg.ALLOWED_URI_REGEXP || IS_ALLOWED_URI;
-        NAMESPACE = cfg.NAMESPACE || HTML_NAMESPACE;
-        MATHML_TEXT_INTEGRATION_POINTS = cfg.MATHML_TEXT_INTEGRATION_POINTS || MATHML_TEXT_INTEGRATION_POINTS;
-        HTML_INTEGRATION_POINTS = cfg.HTML_INTEGRATION_POINTS || HTML_INTEGRATION_POINTS;
-        CUSTOM_ELEMENT_HANDLING = cfg.CUSTOM_ELEMENT_HANDLING || {};
-        if (cfg.CUSTOM_ELEMENT_HANDLING && isRegexOrFunction(cfg.CUSTOM_ELEMENT_HANDLING.tagNameCheck)) {
-          CUSTOM_ELEMENT_HANDLING.tagNameCheck = cfg.CUSTOM_ELEMENT_HANDLING.tagNameCheck;
-        }
-        if (cfg.CUSTOM_ELEMENT_HANDLING && isRegexOrFunction(cfg.CUSTOM_ELEMENT_HANDLING.attributeNameCheck)) {
-          CUSTOM_ELEMENT_HANDLING.attributeNameCheck = cfg.CUSTOM_ELEMENT_HANDLING.attributeNameCheck;
-        }
-        if (cfg.CUSTOM_ELEMENT_HANDLING && typeof cfg.CUSTOM_ELEMENT_HANDLING.allowCustomizedBuiltInElements === 'boolean') {
-          CUSTOM_ELEMENT_HANDLING.allowCustomizedBuiltInElements = cfg.CUSTOM_ELEMENT_HANDLING.allowCustomizedBuiltInElements;
-        }
-        if (SAFE_FOR_TEMPLATES) {
-          ALLOW_DATA_ATTR = false;
-        }
-        if (RETURN_DOM_FRAGMENT) {
-          RETURN_DOM = true;
-        }
-        /* Parse profile info */
-        if (USE_PROFILES) {
-          ALLOWED_TAGS = addToSet({}, text);
-          ALLOWED_ATTR = [];
-          if (USE_PROFILES.html === true) {
-            addToSet(ALLOWED_TAGS, html$1);
-            addToSet(ALLOWED_ATTR, html);
-          }
-          if (USE_PROFILES.svg === true) {
-            addToSet(ALLOWED_TAGS, svg$1);
-            addToSet(ALLOWED_ATTR, svg);
-            addToSet(ALLOWED_ATTR, xml);
-          }
-          if (USE_PROFILES.svgFilters === true) {
-            addToSet(ALLOWED_TAGS, svgFilters);
-            addToSet(ALLOWED_ATTR, svg);
-            addToSet(ALLOWED_ATTR, xml);
-          }
-          if (USE_PROFILES.mathMl === true) {
-            addToSet(ALLOWED_TAGS, mathMl$1);
-            addToSet(ALLOWED_ATTR, mathMl);
-            addToSet(ALLOWED_ATTR, xml);
-          }
-        }
-        /* Merge configuration parameters */
-        if (cfg.ADD_TAGS) {
-          if (ALLOWED_TAGS === DEFAULT_ALLOWED_TAGS) {
-            ALLOWED_TAGS = clone(ALLOWED_TAGS);
-          }
-          addToSet(ALLOWED_TAGS, cfg.ADD_TAGS, transformCaseFunc);
-        }
-        if (cfg.ADD_ATTR) {
-          if (ALLOWED_ATTR === DEFAULT_ALLOWED_ATTR) {
-            ALLOWED_ATTR = clone(ALLOWED_ATTR);
-          }
-          addToSet(ALLOWED_ATTR, cfg.ADD_ATTR, transformCaseFunc);
-        }
-        if (cfg.ADD_URI_SAFE_ATTR) {
-          addToSet(URI_SAFE_ATTRIBUTES, cfg.ADD_URI_SAFE_ATTR, transformCaseFunc);
-        }
-        if (cfg.FORBID_CONTENTS) {
-          if (FORBID_CONTENTS === DEFAULT_FORBID_CONTENTS) {
-            FORBID_CONTENTS = clone(FORBID_CONTENTS);
-          }
-          addToSet(FORBID_CONTENTS, cfg.FORBID_CONTENTS, transformCaseFunc);
-        }
-        /* Add #text in case KEEP_CONTENT is set to true */
-        if (KEEP_CONTENT) {
-          ALLOWED_TAGS['#text'] = true;
-        }
-        /* Add html, head and body to ALLOWED_TAGS in case WHOLE_DOCUMENT is true */
-        if (WHOLE_DOCUMENT) {
-          addToSet(ALLOWED_TAGS, ['html', 'head', 'body']);
-        }
-        /* Add tbody to ALLOWED_TAGS in case tables are permitted, see #286, #365 */
-        if (ALLOWED_TAGS.table) {
-          addToSet(ALLOWED_TAGS, ['tbody']);
-          delete FORBID_TAGS.tbody;
-        }
-        if (cfg.TRUSTED_TYPES_POLICY) {
-          if (typeof cfg.TRUSTED_TYPES_POLICY.createHTML !== 'function') {
-            throw typeErrorCreate('TRUSTED_TYPES_POLICY configuration option must provide a "createHTML" hook.');
-          }
-          if (typeof cfg.TRUSTED_TYPES_POLICY.createScriptURL !== 'function') {
-            throw typeErrorCreate('TRUSTED_TYPES_POLICY configuration option must provide a "createScriptURL" hook.');
-          }
-          // Overwrite existing TrustedTypes policy.
-          trustedTypesPolicy = cfg.TRUSTED_TYPES_POLICY;
-          // Sign local variables required by `sanitize`.
-          emptyHTML = trustedTypesPolicy.createHTML('');
-        } else {
-          // Uninitialized policy, attempt to initialize the internal dompurify policy.
-          if (trustedTypesPolicy === undefined) {
-            trustedTypesPolicy = _createTrustedTypesPolicy(trustedTypes, currentScript);
-          }
-          // If creating the internal policy succeeded sign internal variables.
-          if (trustedTypesPolicy !== null && typeof emptyHTML === 'string') {
-            emptyHTML = trustedTypesPolicy.createHTML('');
-          }
-        }
-        // Prevent further manipulation of configuration.
-        // Not available in IE8, Safari 5, etc.
-        if (freeze) {
-          freeze(cfg);
-        }
-        CONFIG = cfg;
-      };
-      /* Keep track of all possible SVG and MathML tags
-       * so that we can perform the namespace checks
-       * correctly. */
-      const ALL_SVG_TAGS = addToSet({}, [...svg$1, ...svgFilters, ...svgDisallowed]);
-      const ALL_MATHML_TAGS = addToSet({}, [...mathMl$1, ...mathMlDisallowed]);
-      /**
-       * @param element a DOM element whose namespace is being checked
-       * @returns Return false if the element has a
-       *  namespace that a spec-compliant parser would never
-       *  return. Return true otherwise.
-       */
-      const _checkValidNamespace = function _checkValidNamespace(element) {
-        let parent = getParentNode(element);
-        // In JSDOM, if we're inside shadow DOM, then parentNode
-        // can be null. We just simulate parent in this case.
-        if (!parent || !parent.tagName) {
-          parent = {
-            namespaceURI: NAMESPACE,
-            tagName: 'template'
-          };
-        }
-        const tagName = stringToLowerCase(element.tagName);
-        const parentTagName = stringToLowerCase(parent.tagName);
-        if (!ALLOWED_NAMESPACES[element.namespaceURI]) {
-          return false;
-        }
-        if (element.namespaceURI === SVG_NAMESPACE) {
-          // The only way to switch from HTML namespace to SVG
-          // is via <svg>. If it happens via any other tag, then
-          // it should be killed.
-          if (parent.namespaceURI === HTML_NAMESPACE) {
-            return tagName === 'svg';
-          }
-          // The only way to switch from MathML to SVG is via`
-          // svg if parent is either <annotation-xml> or MathML
-          // text integration points.
-          if (parent.namespaceURI === MATHML_NAMESPACE) {
-            return tagName === 'svg' && (parentTagName === 'annotation-xml' || MATHML_TEXT_INTEGRATION_POINTS[parentTagName]);
-          }
-          // We only allow elements that are defined in SVG
-          // spec. All others are disallowed in SVG namespace.
-          return Boolean(ALL_SVG_TAGS[tagName]);
-        }
-        if (element.namespaceURI === MATHML_NAMESPACE) {
-          // The only way to switch from HTML namespace to MathML
-          // is via <math>. If it happens via any other tag, then
-          // it should be killed.
-          if (parent.namespaceURI === HTML_NAMESPACE) {
-            return tagName === 'math';
-          }
-          // The only way to switch from SVG to MathML is via
-          // <math> and HTML integration points
-          if (parent.namespaceURI === SVG_NAMESPACE) {
-            return tagName === 'math' && HTML_INTEGRATION_POINTS[parentTagName];
-          }
-          // We only allow elements that are defined in MathML
-          // spec. All others are disallowed in MathML namespace.
-          return Boolean(ALL_MATHML_TAGS[tagName]);
-        }
-        if (element.namespaceURI === HTML_NAMESPACE) {
-          // The only way to switch from SVG to HTML is via
-          // HTML integration points, and from MathML to HTML
-          // is via MathML text integration points
-          if (parent.namespaceURI === SVG_NAMESPACE && !HTML_INTEGRATION_POINTS[parentTagName]) {
-            return false;
-          }
-          if (parent.namespaceURI === MATHML_NAMESPACE && !MATHML_TEXT_INTEGRATION_POINTS[parentTagName]) {
-            return false;
-          }
-          // We disallow tags that are specific for MathML
-          // or SVG and should never appear in HTML namespace
-          return !ALL_MATHML_TAGS[tagName] && (COMMON_SVG_AND_HTML_ELEMENTS[tagName] || !ALL_SVG_TAGS[tagName]);
-        }
-        // For XHTML and XML documents that support custom namespaces
-        if (PARSER_MEDIA_TYPE === 'application/xhtml+xml' && ALLOWED_NAMESPACES[element.namespaceURI]) {
-          return true;
-        }
-        // The code should never reach this place (this means
-        // that the element somehow got namespace that is not
-        // HTML, SVG, MathML or allowed via ALLOWED_NAMESPACES).
-        // Return false just in case.
-        return false;
-      };
-      /**
-       * _forceRemove
-       *
-       * @param node a DOM node
-       */
-      const _forceRemove = function _forceRemove(node) {
-        arrayPush(DOMPurify.removed, {
-          element: node
-        });
-        try {
-          // eslint-disable-next-line unicorn/prefer-dom-node-remove
-          getParentNode(node).removeChild(node);
-        } catch (_) {
-          remove(node);
-        }
-      };
-      /**
-       * _removeAttribute
-       *
-       * @param name an Attribute name
-       * @param element a DOM node
-       */
-      const _removeAttribute = function _removeAttribute(name, element) {
-        try {
-          arrayPush(DOMPurify.removed, {
-            attribute: element.getAttributeNode(name),
-            from: element
-          });
-        } catch (_) {
-          arrayPush(DOMPurify.removed, {
-            attribute: null,
-            from: element
-          });
-        }
-        element.removeAttribute(name);
-        // We void attribute values for unremovable "is" attributes
-        if (name === 'is') {
-          if (RETURN_DOM || RETURN_DOM_FRAGMENT) {
-            try {
-              _forceRemove(element);
-            } catch (_) {}
-          } else {
-            try {
-              element.setAttribute(name, '');
-            } catch (_) {}
-          }
-        }
-      };
-      /**
-       * _initDocument
-       *
-       * @param dirty - a string of dirty markup
-       * @return a DOM, filled with the dirty markup
-       */
-      const _initDocument = function _initDocument(dirty) {
-        /* Create a HTML document */
-        let doc = null;
-        let leadingWhitespace = null;
-        if (FORCE_BODY) {
-          dirty = '<remove></remove>' + dirty;
-        } else {
-          /* If FORCE_BODY isn't used, leading whitespace needs to be preserved manually */
-          const matches = stringMatch(dirty, /^[\r\n\t ]+/);
-          leadingWhitespace = matches && matches[0];
-        }
-        if (PARSER_MEDIA_TYPE === 'application/xhtml+xml' && NAMESPACE === HTML_NAMESPACE) {
-          // Root of XHTML doc must contain xmlns declaration (see https://www.w3.org/TR/xhtml1/normative.html#strict)
-          dirty = '<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body>' + dirty + '</body></html>';
-        }
-        const dirtyPayload = trustedTypesPolicy ? trustedTypesPolicy.createHTML(dirty) : dirty;
-        /*
-         * Use the DOMParser API by default, fallback later if needs be
-         * DOMParser not work for svg when has multiple root element.
-         */
-        if (NAMESPACE === HTML_NAMESPACE) {
-          try {
-            doc = new DOMParser().parseFromString(dirtyPayload, PARSER_MEDIA_TYPE);
-          } catch (_) {}
-        }
-        /* Use createHTMLDocument in case DOMParser is not available */
-        if (!doc || !doc.documentElement) {
-          doc = implementation.createDocument(NAMESPACE, 'template', null);
-          try {
-            doc.documentElement.innerHTML = IS_EMPTY_INPUT ? emptyHTML : dirtyPayload;
-          } catch (_) {
-            // Syntax error if dirtyPayload is invalid xml
-          }
-        }
-        const body = doc.body || doc.documentElement;
-        if (dirty && leadingWhitespace) {
-          body.insertBefore(document.createTextNode(leadingWhitespace), body.childNodes[0] || null);
-        }
-        /* Work on whole document or just its body */
-        if (NAMESPACE === HTML_NAMESPACE) {
-          return getElementsByTagName.call(doc, WHOLE_DOCUMENT ? 'html' : 'body')[0];
-        }
-        return WHOLE_DOCUMENT ? doc.documentElement : body;
-      };
-      /**
-       * Creates a NodeIterator object that you can use to traverse filtered lists of nodes or elements in a document.
-       *
-       * @param root The root element or node to start traversing on.
-       * @return The created NodeIterator
-       */
-      const _createNodeIterator = function _createNodeIterator(root) {
-        return createNodeIterator.call(root.ownerDocument || root, root,
-        // eslint-disable-next-line no-bitwise
-        NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_PROCESSING_INSTRUCTION | NodeFilter.SHOW_CDATA_SECTION, null);
-      };
-      /**
-       * _isClobbered
-       *
-       * @param element element to check for clobbering attacks
-       * @return true if clobbered, false if safe
-       */
-      const _isClobbered = function _isClobbered(element) {
-        return element instanceof HTMLFormElement && (typeof element.nodeName !== 'string' || typeof element.textContent !== 'string' || typeof element.removeChild !== 'function' || !(element.attributes instanceof NamedNodeMap) || typeof element.removeAttribute !== 'function' || typeof element.setAttribute !== 'function' || typeof element.namespaceURI !== 'string' || typeof element.insertBefore !== 'function' || typeof element.hasChildNodes !== 'function');
-      };
-      /**
-       * Checks whether the given object is a DOM node.
-       *
-       * @param value object to check whether it's a DOM node
-       * @return true is object is a DOM node
-       */
-      const _isNode = function _isNode(value) {
-        return typeof Node === 'function' && value instanceof Node;
-      };
-      function _executeHooks(hooks, currentNode, data) {
-        arrayForEach(hooks, hook => {
-          hook.call(DOMPurify, currentNode, data, CONFIG);
-        });
-      }
-      /**
-       * _sanitizeElements
-       *
-       * @protect nodeName
-       * @protect textContent
-       * @protect removeChild
-       * @param currentNode to check for permission to exist
-       * @return true if node was killed, false if left alive
-       */
-      const _sanitizeElements = function _sanitizeElements(currentNode) {
-        let content = null;
-        /* Execute a hook if present */
-        _executeHooks(hooks.beforeSanitizeElements, currentNode, null);
-        /* Check if element is clobbered or can clobber */
-        if (_isClobbered(currentNode)) {
-          _forceRemove(currentNode);
-          return true;
-        }
-        /* Now let's check the element's type and name */
-        const tagName = transformCaseFunc(currentNode.nodeName);
-        /* Execute a hook if present */
-        _executeHooks(hooks.uponSanitizeElement, currentNode, {
-          tagName,
-          allowedTags: ALLOWED_TAGS
-        });
-        /* Detect mXSS attempts abusing namespace confusion */
-        if (currentNode.hasChildNodes() && !_isNode(currentNode.firstElementChild) && regExpTest(/<[/\w]/g, currentNode.innerHTML) && regExpTest(/<[/\w]/g, currentNode.textContent)) {
-          _forceRemove(currentNode);
-          return true;
-        }
-        /* Remove any occurrence of processing instructions */
-        if (currentNode.nodeType === NODE_TYPE.progressingInstruction) {
-          _forceRemove(currentNode);
-          return true;
-        }
-        /* Remove any kind of possibly harmful comments */
-        if (SAFE_FOR_XML && currentNode.nodeType === NODE_TYPE.comment && regExpTest(/<[/\w]/g, currentNode.data)) {
-          _forceRemove(currentNode);
-          return true;
-        }
-        /* Remove element if anything forbids its presence */
-        if (!ALLOWED_TAGS[tagName] || FORBID_TAGS[tagName]) {
-          /* Check if we have a custom element to handle */
-          if (!FORBID_TAGS[tagName] && _isBasicCustomElement(tagName)) {
-            if (CUSTOM_ELEMENT_HANDLING.tagNameCheck instanceof RegExp && regExpTest(CUSTOM_ELEMENT_HANDLING.tagNameCheck, tagName)) {
-              return false;
-            }
-            if (CUSTOM_ELEMENT_HANDLING.tagNameCheck instanceof Function && CUSTOM_ELEMENT_HANDLING.tagNameCheck(tagName)) {
-              return false;
-            }
-          }
-          /* Keep content except for bad-listed elements */
-          if (KEEP_CONTENT && !FORBID_CONTENTS[tagName]) {
-            const parentNode = getParentNode(currentNode) || currentNode.parentNode;
-            const childNodes = getChildNodes(currentNode) || currentNode.childNodes;
-            if (childNodes && parentNode) {
-              const childCount = childNodes.length;
-              for (let i = childCount - 1; i >= 0; --i) {
-                const childClone = cloneNode(childNodes[i], true);
-                childClone.__removalCount = (currentNode.__removalCount || 0) + 1;
-                parentNode.insertBefore(childClone, getNextSibling(currentNode));
-              }
-            }
-          }
-          _forceRemove(currentNode);
-          return true;
-        }
-        /* Check whether element has a valid namespace */
-        if (currentNode instanceof Element && !_checkValidNamespace(currentNode)) {
-          _forceRemove(currentNode);
-          return true;
-        }
-        /* Make sure that older browsers don't get fallback-tag mXSS */
-        if ((tagName === 'noscript' || tagName === 'noembed' || tagName === 'noframes') && regExpTest(/<\/no(script|embed|frames)/i, currentNode.innerHTML)) {
-          _forceRemove(currentNode);
-          return true;
-        }
-        /* Sanitize element content to be template-safe */
-        if (SAFE_FOR_TEMPLATES && currentNode.nodeType === NODE_TYPE.text) {
-          /* Get the element's text content */
-          content = currentNode.textContent;
-          arrayForEach([MUSTACHE_EXPR, ERB_EXPR, TMPLIT_EXPR], expr => {
-            content = stringReplace(content, expr, ' ');
-          });
-          if (currentNode.textContent !== content) {
-            arrayPush(DOMPurify.removed, {
-              element: currentNode.cloneNode()
-            });
-            currentNode.textContent = content;
-          }
-        }
-        /* Execute a hook if present */
-        _executeHooks(hooks.afterSanitizeElements, currentNode, null);
-        return false;
-      };
-      /**
-       * _isValidAttribute
-       *
-       * @param lcTag Lowercase tag name of containing element.
-       * @param lcName Lowercase attribute name.
-       * @param value Attribute value.
-       * @return Returns true if `value` is valid, otherwise false.
-       */
-      // eslint-disable-next-line complexity
-      const _isValidAttribute = function _isValidAttribute(lcTag, lcName, value) {
-        /* Make sure attribute cannot clobber */
-        if (SANITIZE_DOM && (lcName === 'id' || lcName === 'name') && (value in document || value in formElement)) {
-          return false;
-        }
-        /* Allow valid data-* attributes: At least one character after "-"
-            (https://html.spec.whatwg.org/multipage/dom.html#embedding-custom-non-visible-data-with-the-data-*-attributes)
-            XML-compatible (https://html.spec.whatwg.org/multipage/infrastructure.html#xml-compatible and http://www.w3.org/TR/xml/#d0e804)
-            We don't need to check the value; it's always URI safe. */
-        if (ALLOW_DATA_ATTR && !FORBID_ATTR[lcName] && regExpTest(DATA_ATTR, lcName)) ; else if (ALLOW_ARIA_ATTR && regExpTest(ARIA_ATTR, lcName)) ; else if (!ALLOWED_ATTR[lcName] || FORBID_ATTR[lcName]) {
-          if (
-          // First condition does a very basic check if a) it's basically a valid custom element tagname AND
-          // b) if the tagName passes whatever the user has configured for CUSTOM_ELEMENT_HANDLING.tagNameCheck
-          // and c) if the attribute name passes whatever the user has configured for CUSTOM_ELEMENT_HANDLING.attributeNameCheck
-          _isBasicCustomElement(lcTag) && (CUSTOM_ELEMENT_HANDLING.tagNameCheck instanceof RegExp && regExpTest(CUSTOM_ELEMENT_HANDLING.tagNameCheck, lcTag) || CUSTOM_ELEMENT_HANDLING.tagNameCheck instanceof Function && CUSTOM_ELEMENT_HANDLING.tagNameCheck(lcTag)) && (CUSTOM_ELEMENT_HANDLING.attributeNameCheck instanceof RegExp && regExpTest(CUSTOM_ELEMENT_HANDLING.attributeNameCheck, lcName) || CUSTOM_ELEMENT_HANDLING.attributeNameCheck instanceof Function && CUSTOM_ELEMENT_HANDLING.attributeNameCheck(lcName)) ||
-          // Alternative, second condition checks if it's an `is`-attribute, AND
-          // the value passes whatever the user has configured for CUSTOM_ELEMENT_HANDLING.tagNameCheck
-          lcName === 'is' && CUSTOM_ELEMENT_HANDLING.allowCustomizedBuiltInElements && (CUSTOM_ELEMENT_HANDLING.tagNameCheck instanceof RegExp && regExpTest(CUSTOM_ELEMENT_HANDLING.tagNameCheck, value) || CUSTOM_ELEMENT_HANDLING.tagNameCheck instanceof Function && CUSTOM_ELEMENT_HANDLING.tagNameCheck(value))) ; else {
-            return false;
-          }
-          /* Check value is safe. First, is attr inert? If so, is safe */
-        } else if (URI_SAFE_ATTRIBUTES[lcName]) ; else if (regExpTest(IS_ALLOWED_URI$1, stringReplace(value, ATTR_WHITESPACE, ''))) ; else if ((lcName === 'src' || lcName === 'xlink:href' || lcName === 'href') && lcTag !== 'script' && stringIndexOf(value, 'data:') === 0 && DATA_URI_TAGS[lcTag]) ; else if (ALLOW_UNKNOWN_PROTOCOLS && !regExpTest(IS_SCRIPT_OR_DATA, stringReplace(value, ATTR_WHITESPACE, ''))) ; else if (value) {
-          return false;
-        } else ;
-        return true;
-      };
-      /**
-       * _isBasicCustomElement
-       * checks if at least one dash is included in tagName, and it's not the first char
-       * for more sophisticated checking see https://github.com/sindresorhus/validate-element-name
-       *
-       * @param tagName name of the tag of the node to sanitize
-       * @returns Returns true if the tag name meets the basic criteria for a custom element, otherwise false.
-       */
-      const _isBasicCustomElement = function _isBasicCustomElement(tagName) {
-        return tagName !== 'annotation-xml' && stringMatch(tagName, CUSTOM_ELEMENT);
-      };
-      /**
-       * _sanitizeAttributes
-       *
-       * @protect attributes
-       * @protect nodeName
-       * @protect removeAttribute
-       * @protect setAttribute
-       *
-       * @param currentNode to sanitize
-       */
-      const _sanitizeAttributes = function _sanitizeAttributes(currentNode) {
-        /* Execute a hook if present */
-        _executeHooks(hooks.beforeSanitizeAttributes, currentNode, null);
-        const {
-          attributes
-        } = currentNode;
-        /* Check if we have attributes; if not we might have a text node */
-        if (!attributes || _isClobbered(currentNode)) {
-          return;
-        }
-        const hookEvent = {
-          attrName: '',
-          attrValue: '',
-          keepAttr: true,
-          allowedAttributes: ALLOWED_ATTR,
-          forceKeepAttr: undefined
-        };
-        let l = attributes.length;
-        /* Go backwards over all attributes; safely remove bad ones */
-        while (l--) {
-          const attr = attributes[l];
-          const {
-            name,
-            namespaceURI,
-            value: attrValue
-          } = attr;
-          const lcName = transformCaseFunc(name);
-          let value = name === 'value' ? attrValue : stringTrim(attrValue);
-          const initValue = value;
-          /* Execute a hook if present */
-          hookEvent.attrName = lcName;
-          hookEvent.attrValue = value;
-          hookEvent.keepAttr = true;
-          hookEvent.forceKeepAttr = undefined; // Allows developers to see this is a property they can set
-          _executeHooks(hooks.uponSanitizeAttribute, currentNode, hookEvent);
-          value = hookEvent.attrValue;
-          /* Full DOM Clobbering protection via namespace isolation,
-           * Prefix id and name attributes with `user-content-`
-           */
-          if (SANITIZE_NAMED_PROPS && (lcName === 'id' || lcName === 'name')) {
-            // Remove the attribute with this value
-            _removeAttribute(name, currentNode);
-            // Prefix the value and later re-create the attribute with the sanitized value
-            value = SANITIZE_NAMED_PROPS_PREFIX + value;
-          }
-          /* Work around a security issue with comments inside attributes */
-          if (SAFE_FOR_XML && regExpTest(/((--!?|])>)|<\/(style|title)/i, value)) {
-            _removeAttribute(name, currentNode);
-            continue;
-          }
-          /* Did the hooks approve of the attribute? */
-          if (hookEvent.forceKeepAttr) {
-            continue;
-          }
-          /* Remove attribute */
-          /* Did the hooks approve of the attribute? */
-          if (!hookEvent.keepAttr) {
-            _removeAttribute(name, currentNode);
-            continue;
-          }
-          /* Work around a security issue in jQuery 3.0 */
-          if (!ALLOW_SELF_CLOSE_IN_ATTR && regExpTest(/\/>/i, value)) {
-            _removeAttribute(name, currentNode);
-            continue;
-          }
-          /* Sanitize attribute content to be template-safe */
-          if (SAFE_FOR_TEMPLATES) {
-            arrayForEach([MUSTACHE_EXPR, ERB_EXPR, TMPLIT_EXPR], expr => {
-              value = stringReplace(value, expr, ' ');
-            });
-          }
-          /* Is `value` valid for this attribute? */
-          const lcTag = transformCaseFunc(currentNode.nodeName);
-          if (!_isValidAttribute(lcTag, lcName, value)) {
-            _removeAttribute(name, currentNode);
-            continue;
-          }
-          /* Handle attributes that require Trusted Types */
-          if (trustedTypesPolicy && typeof trustedTypes === 'object' && typeof trustedTypes.getAttributeType === 'function') {
-            if (namespaceURI) ; else {
-              switch (trustedTypes.getAttributeType(lcTag, lcName)) {
-                case 'TrustedHTML':
-                  {
-                    value = trustedTypesPolicy.createHTML(value);
-                    break;
-                  }
-                case 'TrustedScriptURL':
-                  {
-                    value = trustedTypesPolicy.createScriptURL(value);
-                    break;
-                  }
-              }
-            }
-          }
-          /* Handle invalid data-* attribute set by try-catching it */
-          if (value !== initValue) {
-            try {
-              if (namespaceURI) {
-                currentNode.setAttributeNS(namespaceURI, name, value);
-              } else {
-                /* Fallback to setAttribute() for browser-unrecognized namespaces e.g. "x-schema". */
-                currentNode.setAttribute(name, value);
-              }
-              if (_isClobbered(currentNode)) {
-                _forceRemove(currentNode);
-              } else {
-                arrayPop(DOMPurify.removed);
-              }
-            } catch (_) {}
-          }
-        }
-        /* Execute a hook if present */
-        _executeHooks(hooks.afterSanitizeAttributes, currentNode, null);
-      };
-      /**
-       * _sanitizeShadowDOM
-       *
-       * @param fragment to iterate over recursively
-       */
-      const _sanitizeShadowDOM = function _sanitizeShadowDOM(fragment) {
-        let shadowNode = null;
-        const shadowIterator = _createNodeIterator(fragment);
-        /* Execute a hook if present */
-        _executeHooks(hooks.beforeSanitizeShadowDOM, fragment, null);
-        while (shadowNode = shadowIterator.nextNode()) {
-          /* Execute a hook if present */
-          _executeHooks(hooks.uponSanitizeShadowNode, shadowNode, null);
-          /* Sanitize tags and elements */
-          _sanitizeElements(shadowNode);
-          /* Check attributes next */
-          _sanitizeAttributes(shadowNode);
-          /* Deep shadow DOM detected */
-          if (shadowNode.content instanceof DocumentFragment) {
-            _sanitizeShadowDOM(shadowNode.content);
-          }
-        }
-        /* Execute a hook if present */
-        _executeHooks(hooks.afterSanitizeShadowDOM, fragment, null);
-      };
-      // eslint-disable-next-line complexity
-      DOMPurify.sanitize = function (dirty) {
-        let cfg = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
-        let body = null;
-        let importedNode = null;
-        let currentNode = null;
-        let returnNode = null;
-        /* Make sure we have a string to sanitize.
-          DO NOT return early, as this will return the wrong type if
-          the user has requested a DOM object rather than a string */
-        IS_EMPTY_INPUT = !dirty;
-        if (IS_EMPTY_INPUT) {
-          dirty = '<!-->';
-        }
-        /* Stringify, in case dirty is an object */
-        if (typeof dirty !== 'string' && !_isNode(dirty)) {
-          if (typeof dirty.toString === 'function') {
-            dirty = dirty.toString();
-            if (typeof dirty !== 'string') {
-              throw typeErrorCreate('dirty is not a string, aborting');
-            }
-          } else {
-            throw typeErrorCreate('toString is not a function');
-          }
-        }
-        /* Return dirty HTML if DOMPurify cannot run */
-        if (!DOMPurify.isSupported) {
-          return dirty;
-        }
-        /* Assign config vars */
-        if (!SET_CONFIG) {
-          _parseConfig(cfg);
-        }
-        /* Clean up removed elements */
-        DOMPurify.removed = [];
-        /* Check if dirty is correctly typed for IN_PLACE */
-        if (typeof dirty === 'string') {
-          IN_PLACE = false;
-        }
-        if (IN_PLACE) {
-          /* Do some early pre-sanitization to avoid unsafe root nodes */
-          if (dirty.nodeName) {
-            const tagName = transformCaseFunc(dirty.nodeName);
-            if (!ALLOWED_TAGS[tagName] || FORBID_TAGS[tagName]) {
-              throw typeErrorCreate('root node is forbidden and cannot be sanitized in-place');
-            }
-          }
-        } else if (dirty instanceof Node) {
-          /* If dirty is a DOM element, append to an empty document to avoid
-             elements being stripped by the parser */
-          body = _initDocument('<!---->');
-          importedNode = body.ownerDocument.importNode(dirty, true);
-          if (importedNode.nodeType === NODE_TYPE.element && importedNode.nodeName === 'BODY') {
-            /* Node is already a body, use as is */
-            body = importedNode;
-          } else if (importedNode.nodeName === 'HTML') {
-            body = importedNode;
-          } else {
-            // eslint-disable-next-line unicorn/prefer-dom-node-append
-            body.appendChild(importedNode);
-          }
-        } else {
-          /* Exit directly if we have nothing to do */
-          if (!RETURN_DOM && !SAFE_FOR_TEMPLATES && !WHOLE_DOCUMENT &&
-          // eslint-disable-next-line unicorn/prefer-includes
-          dirty.indexOf('<') === -1) {
-            return trustedTypesPolicy && RETURN_TRUSTED_TYPE ? trustedTypesPolicy.createHTML(dirty) : dirty;
-          }
-          /* Initialize the document to work on */
-          body = _initDocument(dirty);
-          /* Check we have a DOM node from the data */
-          if (!body) {
-            return RETURN_DOM ? null : RETURN_TRUSTED_TYPE ? emptyHTML : '';
-          }
-        }
-        /* Remove first element node (ours) if FORCE_BODY is set */
-        if (body && FORCE_BODY) {
-          _forceRemove(body.firstChild);
-        }
-        /* Get node iterator */
-        const nodeIterator = _createNodeIterator(IN_PLACE ? dirty : body);
-        /* Now start iterating over the created document */
-        while (currentNode = nodeIterator.nextNode()) {
-          /* Sanitize tags and elements */
-          _sanitizeElements(currentNode);
-          /* Check attributes next */
-          _sanitizeAttributes(currentNode);
-          /* Shadow DOM detected, sanitize it */
-          if (currentNode.content instanceof DocumentFragment) {
-            _sanitizeShadowDOM(currentNode.content);
-          }
-        }
-        /* If we sanitized `dirty` in-place, return it. */
-        if (IN_PLACE) {
-          return dirty;
-        }
-        /* Return sanitized string or DOM */
-        if (RETURN_DOM) {
-          if (RETURN_DOM_FRAGMENT) {
-            returnNode = createDocumentFragment.call(body.ownerDocument);
-            while (body.firstChild) {
-              // eslint-disable-next-line unicorn/prefer-dom-node-append
-              returnNode.appendChild(body.firstChild);
-            }
-          } else {
-            returnNode = body;
-          }
-          if (ALLOWED_ATTR.shadowroot || ALLOWED_ATTR.shadowrootmode) {
-            /*
-              AdoptNode() is not used because internal state is not reset
-              (e.g. the past names map of a HTMLFormElement), this is safe
-              in theory but we would rather not risk another attack vector.
-              The state that is cloned by importNode() is explicitly defined
-              by the specs.
-            */
-            returnNode = importNode.call(originalDocument, returnNode, true);
-          }
-          return returnNode;
-        }
-        let serializedHTML = WHOLE_DOCUMENT ? body.outerHTML : body.innerHTML;
-        /* Serialize doctype if allowed */
-        if (WHOLE_DOCUMENT && ALLOWED_TAGS['!doctype'] && body.ownerDocument && body.ownerDocument.doctype && body.ownerDocument.doctype.name && regExpTest(DOCTYPE_NAME, body.ownerDocument.doctype.name)) {
-          serializedHTML = '<!DOCTYPE ' + body.ownerDocument.doctype.name + '>\n' + serializedHTML;
-        }
-        /* Sanitize final string template-safe */
-        if (SAFE_FOR_TEMPLATES) {
-          arrayForEach([MUSTACHE_EXPR, ERB_EXPR, TMPLIT_EXPR], expr => {
-            serializedHTML = stringReplace(serializedHTML, expr, ' ');
-          });
-        }
-        return trustedTypesPolicy && RETURN_TRUSTED_TYPE ? trustedTypesPolicy.createHTML(serializedHTML) : serializedHTML;
-      };
-      DOMPurify.setConfig = function () {
-        let cfg = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : {};
-        _parseConfig(cfg);
-        SET_CONFIG = true;
-      };
-      DOMPurify.clearConfig = function () {
-        CONFIG = null;
-        SET_CONFIG = false;
-      };
-      DOMPurify.isValidAttribute = function (tag, attr, value) {
-        /* Initialize shared config vars if necessary. */
-        if (!CONFIG) {
-          _parseConfig({});
-        }
-        const lcTag = transformCaseFunc(tag);
-        const lcName = transformCaseFunc(attr);
-        return _isValidAttribute(lcTag, lcName, value);
-      };
-      DOMPurify.addHook = function (entryPoint, hookFunction) {
-        if (typeof hookFunction !== 'function') {
-          return;
-        }
-        arrayPush(hooks[entryPoint], hookFunction);
-      };
-      DOMPurify.removeHook = function (entryPoint, hookFunction) {
-        if (hookFunction !== undefined) {
-          const index = arrayLastIndexOf(hooks[entryPoint], hookFunction);
-          return index === -1 ? undefined : arraySplice(hooks[entryPoint], index, 1)[0];
-        }
-        return arrayPop(hooks[entryPoint]);
-      };
-      DOMPurify.removeHooks = function (entryPoint) {
-        hooks[entryPoint] = [];
-      };
-      DOMPurify.removeAllHooks = function () {
-        hooks = _createHooksMap();
-      };
-      return DOMPurify;
+    	let window = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : getGlobal();
+    	const DOMPurify = (root) => createDOMPurify(root);
+    	DOMPurify.version = "3.5.0";
+    	DOMPurify.removed = [];
+    	if (!window || !window.document || window.document.nodeType !== NODE_TYPE.document || !window.Element) {
+    		DOMPurify.isSupported = false;
+    		return DOMPurify;
+    	}
+    	let document = window.document;
+    	const originalDocument = document;
+    	const currentScript = originalDocument.currentScript;
+    	const HTMLTemplateElement = window.HTMLTemplateElement, Node = window.Node, Element = window.Element, NodeFilter = window.NodeFilter, DOMParser = window.DOMParser, trustedTypes = window.trustedTypes;
+    	const ElementPrototype = Element.prototype;
+    	const cloneNode = lookupGetter(ElementPrototype, "cloneNode");
+    	const remove = lookupGetter(ElementPrototype, "remove");
+    	const removeChild = lookupGetter(ElementPrototype, "removeChild");
+    	const removeAttributeNode = lookupGetter(ElementPrototype, "removeAttributeNode");
+    	const getNextSibling = lookupGetter(ElementPrototype, "nextSibling");
+    	const getChildNodes = lookupGetter(ElementPrototype, "childNodes");
+    	const getParentNode = lookupGetter(ElementPrototype, "parentNode");
+    	const getShadowRoot = lookupGetter(ElementPrototype, "shadowRoot");
+    	const getAttributes = lookupGetter(ElementPrototype, "attributes");
+    	const getNodeType = Node && Node.prototype ? lookupGetter(Node.prototype, "nodeType") : null;
+    	const getNodeName = Node && Node.prototype ? lookupGetter(Node.prototype, "nodeName") : null;
+    	const getOwnerDocument = Node && Node.prototype ? lookupGetter(Node.prototype, "ownerDocument") : null;
+    	const _readNodeType = function _readNodeType(node) {
+    		return getNodeType ? getNodeType(node) : node.nodeType;
+    	};
+    	const _readNodeName = function _readNodeName(node) {
+    		return getNodeName ? getNodeName(node) : node.nodeName;
+    	};
+    	const getNamespaceURI = lookupAccessor(ElementPrototype, "namespaceURI");
+    	const _readNamespaceURI = function _readNamespaceURI(element) {
+    		return getNamespaceURI ? getNamespaceURI(element) : element.namespaceURI;
+    	};
+    	const _readAttributes = function _readAttributes(node) {
+    		return _readNodeType(node) === NODE_TYPE.element ? getAttributes(node) : null;
+    	};
+    	if (typeof HTMLTemplateElement === "function") {
+    		const template = document.createElement("template");
+    		if (template.content && template.content.ownerDocument) document = template.content.ownerDocument;
+    	}
+    	let trustedTypesPolicy;
+    	let emptyHTML = "";
+    	let defaultTrustedTypesPolicy;
+    	let defaultTrustedTypesPolicyResolved = false;
+    	let IN_TRUSTED_TYPES_POLICY = 0;
+    	const _assertNotInTrustedTypesPolicy = function _assertNotInTrustedTypesPolicy() {
+    		if (IN_TRUSTED_TYPES_POLICY > 0) throw typeErrorCreate("A configured TRUSTED_TYPES_POLICY callback (createHTML or createScriptURL) must not call DOMPurify.sanitize, as that causes infinite recursion. Do not pass a policy whose callbacks wrap DOMPurify as TRUSTED_TYPES_POLICY; see the \"DOMPurify and Trusted Types\" section of the README.");
+    	};
+    	const _createTrustedHTML = function _createTrustedHTML(html) {
+    		_assertNotInTrustedTypesPolicy();
+    		IN_TRUSTED_TYPES_POLICY++;
+    		try {
+    			return trustedTypesPolicy.createHTML(html);
+    		} finally {
+    			IN_TRUSTED_TYPES_POLICY--;
+    		}
+    	};
+    	const _signOutput = function _signOutput(html) {
+    		return trustedTypesPolicy && RETURN_TRUSTED_TYPE ? _createTrustedHTML(html) : html;
+    	};
+    	const _createTrustedScriptURL = function _createTrustedScriptURL(scriptUrl) {
+    		_assertNotInTrustedTypesPolicy();
+    		IN_TRUSTED_TYPES_POLICY++;
+    		try {
+    			return trustedTypesPolicy.createScriptURL(scriptUrl);
+    		} finally {
+    			IN_TRUSTED_TYPES_POLICY--;
+    		}
+    	};
+    	const _getDefaultTrustedTypesPolicy = function _getDefaultTrustedTypesPolicy() {
+    		if (!defaultTrustedTypesPolicyResolved) {
+    			defaultTrustedTypesPolicy = _createTrustedTypesPolicy(trustedTypes, currentScript);
+    			defaultTrustedTypesPolicyResolved = true;
+    		}
+    		return defaultTrustedTypesPolicy;
+    	};
+    	const _document = document, implementation = _document.implementation, createNodeIterator = _document.createNodeIterator, createDocumentFragment = _document.createDocumentFragment, getElementsByTagName = _document.getElementsByTagName;
+    	const importNode = originalDocument.importNode;
+    	let hooks = _createHooksMap();
+    	/**
+    	* Expose whether this browser supports running the full DOMPurify.
+    	*/
+    	DOMPurify.isSupported = typeof entries === "function" && typeof getParentNode === "function" && implementation && implementation.createHTMLDocument !== void 0;
+    	const MUSTACHE_EXPR$1 = MUSTACHE_EXPR, ERB_EXPR$1 = ERB_EXPR, TMPLIT_EXPR$1 = TMPLIT_EXPR, DATA_ATTR$1 = DATA_ATTR, ARIA_ATTR$1 = ARIA_ATTR, IS_SCRIPT_OR_DATA$1 = IS_SCRIPT_OR_DATA, ATTR_WHITESPACE$1 = ATTR_WHITESPACE, CUSTOM_ELEMENT$1 = CUSTOM_ELEMENT;
+    	let IS_ALLOWED_URI$1 = IS_ALLOWED_URI;
+    	/**
+    	* We consider the elements and attributes below to be safe. Ideally
+    	* don't add any new ones but feel free to remove unwanted ones.
+    	*/
+    	let ALLOWED_TAGS = null;
+    	const DEFAULT_ALLOWED_TAGS = addToSet({}, [
+    		...html$1,
+    		...svg$1,
+    		...svgFilters,
+    		...mathMl$1,
+    		...text
+    	]);
+    	let ALLOWED_ATTR = null;
+    	const DEFAULT_ALLOWED_ATTR = addToSet({}, [
+    		...html,
+    		...svg,
+    		...mathMl,
+    		...xml
+    	]);
+    	let CUSTOM_ELEMENT_HANDLING = null;
+    	let FORBID_TAGS = null;
+    	let FORBID_ATTR = null;
+    	const EXTRA_ELEMENT_HANDLING = Object.seal(create$7(null, {
+    		tagCheck: {
+    			writable: true,
+    			configurable: false,
+    			enumerable: true,
+    			value: null
+    		},
+    		attributeCheck: {
+    			writable: true,
+    			configurable: false,
+    			enumerable: true,
+    			value: null
+    		}
+    	}));
+    	let ALLOW_ARIA_ATTR = true;
+    	let ALLOW_DATA_ATTR = true;
+    	let ALLOW_UNKNOWN_PROTOCOLS = false;
+    	let ALLOW_SELF_CLOSE_IN_ATTR = true;
+    	let SAFE_FOR_TEMPLATES = false;
+    	let SAFE_FOR_XML = true;
+    	let WHOLE_DOCUMENT = false;
+    	let SET_CONFIG = false;
+    	let SET_CONFIG_ALLOWED_TAGS = null;
+    	let SET_CONFIG_ALLOWED_ATTR = null;
+    	let FORCE_BODY = false;
+    	let RETURN_DOM = false;
+    	let RETURN_DOM_FRAGMENT = false;
+    	let RETURN_TRUSTED_TYPE = false;
+    	let SANITIZE_DOM = true;
+    	let SANITIZE_NAMED_PROPS = false;
+    	const SANITIZE_NAMED_PROPS_PREFIX = "user-content-";
+    	let KEEP_CONTENT = true;
+    	let IN_PLACE = false;
+    	let IN_PLACE_VISITED = null;
+    	let IN_PLACE_RETURNS = null;
+    	let USE_PROFILES = false;
+    	let FORBID_CONTENTS = null;
+    	const DEFAULT_FORBID_CONTENTS = addToSet({}, [
+    		"annotation-xml",
+    		"audio",
+    		"colgroup",
+    		"desc",
+    		"foreignobject",
+    		"head",
+    		"iframe",
+    		"math",
+    		"mi",
+    		"mn",
+    		"mo",
+    		"ms",
+    		"mtext",
+    		"noembed",
+    		"noframes",
+    		"noscript",
+    		"plaintext",
+    		"script",
+    		"selectedcontent",
+    		"style",
+    		"svg",
+    		"template",
+    		"thead",
+    		"title",
+    		"video",
+    		"xmp"
+    	]);
+    	let DATA_URI_TAGS = null;
+    	const DEFAULT_DATA_URI_TAGS = addToSet({}, [
+    		"audio",
+    		"video",
+    		"img",
+    		"source",
+    		"image",
+    		"track"
+    	]);
+    	let URI_SAFE_ATTRIBUTES = null;
+    	const DEFAULT_URI_SAFE_ATTRIBUTES = addToSet({}, [
+    		"alt",
+    		"class",
+    		"for",
+    		"id",
+    		"label",
+    		"name",
+    		"pattern",
+    		"placeholder",
+    		"role",
+    		"summary",
+    		"title",
+    		"value",
+    		"style",
+    		"xmlns"
+    	]);
+    	const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
+    	const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+    	const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+    	let NAMESPACE = HTML_NAMESPACE;
+    	let IS_EMPTY_INPUT = false;
+    	let ALLOWED_NAMESPACES = null;
+    	const DEFAULT_ALLOWED_NAMESPACES = addToSet({}, [
+    		MATHML_NAMESPACE,
+    		SVG_NAMESPACE,
+    		HTML_NAMESPACE
+    	], stringToString);
+    	const DEFAULT_MATHML_TEXT_INTEGRATION_POINTS = freeze(addToSet({}, [
+    		"mi",
+    		"mo",
+    		"mn",
+    		"ms",
+    		"mtext"
+    	]));
+    	let MATHML_TEXT_INTEGRATION_POINTS = null;
+    	const DEFAULT_HTML_INTEGRATION_POINTS = freeze(addToSet({}, ["annotation-xml"]));
+    	let HTML_INTEGRATION_POINTS = null;
+    	const DEFAULT_CUSTOM_ELEMENT_HANDLING = freeze(create$7(null));
+    	const COMMON_SVG_AND_HTML_ELEMENTS = addToSet({}, [
+    		"title",
+    		"style",
+    		"font",
+    		"a",
+    		"script"
+    	]);
+    	let PARSER_MEDIA_TYPE = null;
+    	const SUPPORTED_PARSER_MEDIA_TYPES = ["application/xhtml+xml", "text/html"];
+    	const DEFAULT_PARSER_MEDIA_TYPE = "text/html";
+    	let transformCaseFunc = null;
+    	let CONFIG = null;
+    	let ACTIVE_CONFIG = null;
+    	const formElement = document.createElement("form");
+    	const isRegexOrFunction = function isRegexOrFunction(testValue) {
+    		return testValue instanceof RegExp || testValue instanceof Function;
+    	};
+    	/**
+    	* _parseConfig
+    	*
+    	* @param cfg optional config literal
+    	*/
+    	const _parseConfig = function _parseConfig() {
+    		let cfg = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : {};
+    		if (!cfg || typeof cfg !== "object") cfg = {};
+    		cfg = clone(cfg);
+    		PARSER_MEDIA_TYPE = SUPPORTED_PARSER_MEDIA_TYPES.indexOf(cfg.PARSER_MEDIA_TYPE) === -1 ? DEFAULT_PARSER_MEDIA_TYPE : cfg.PARSER_MEDIA_TYPE;
+    		transformCaseFunc = PARSER_MEDIA_TYPE === "application/xhtml+xml" ? stringToString : stringToLowerCase;
+    		ALLOWED_TAGS = _resolveSetOption(cfg, "ALLOWED_TAGS", DEFAULT_ALLOWED_TAGS, { transform: transformCaseFunc });
+    		ALLOWED_ATTR = _resolveSetOption(cfg, "ALLOWED_ATTR", DEFAULT_ALLOWED_ATTR, { transform: transformCaseFunc });
+    		ALLOWED_NAMESPACES = _resolveSetOption(cfg, "ALLOWED_NAMESPACES", DEFAULT_ALLOWED_NAMESPACES, { transform: stringToString });
+    		URI_SAFE_ATTRIBUTES = _resolveSetOption(cfg, "ADD_URI_SAFE_ATTR", DEFAULT_URI_SAFE_ATTRIBUTES, {
+    			transform: transformCaseFunc,
+    			base: DEFAULT_URI_SAFE_ATTRIBUTES
+    		});
+    		DATA_URI_TAGS = _resolveSetOption(cfg, "ADD_DATA_URI_TAGS", DEFAULT_DATA_URI_TAGS, {
+    			transform: transformCaseFunc,
+    			base: DEFAULT_DATA_URI_TAGS
+    		});
+    		FORBID_CONTENTS = _resolveSetOption(cfg, "FORBID_CONTENTS", DEFAULT_FORBID_CONTENTS, { transform: transformCaseFunc });
+    		FORBID_TAGS = _resolveSetOption(cfg, "FORBID_TAGS", create$7(null), { transform: transformCaseFunc });
+    		FORBID_ATTR = _resolveSetOption(cfg, "FORBID_ATTR", create$7(null), { transform: transformCaseFunc });
+    		USE_PROFILES = objectHasOwnProperty(cfg, "USE_PROFILES") ? cfg.USE_PROFILES && typeof cfg.USE_PROFILES === "object" ? clone(cfg.USE_PROFILES) : cfg.USE_PROFILES : false;
+    		ALLOW_ARIA_ATTR = cfg.ALLOW_ARIA_ATTR !== false;
+    		ALLOW_DATA_ATTR = cfg.ALLOW_DATA_ATTR !== false;
+    		ALLOW_UNKNOWN_PROTOCOLS = cfg.ALLOW_UNKNOWN_PROTOCOLS || false;
+    		ALLOW_SELF_CLOSE_IN_ATTR = cfg.ALLOW_SELF_CLOSE_IN_ATTR !== false;
+    		SAFE_FOR_TEMPLATES = cfg.SAFE_FOR_TEMPLATES || false;
+    		SAFE_FOR_XML = cfg.SAFE_FOR_XML !== false;
+    		WHOLE_DOCUMENT = cfg.WHOLE_DOCUMENT || false;
+    		RETURN_DOM = cfg.RETURN_DOM || false;
+    		RETURN_DOM_FRAGMENT = cfg.RETURN_DOM_FRAGMENT || false;
+    		RETURN_TRUSTED_TYPE = cfg.RETURN_TRUSTED_TYPE || false;
+    		FORCE_BODY = cfg.FORCE_BODY || false;
+    		SANITIZE_DOM = cfg.SANITIZE_DOM !== false;
+    		SANITIZE_NAMED_PROPS = cfg.SANITIZE_NAMED_PROPS || false;
+    		KEEP_CONTENT = cfg.KEEP_CONTENT !== false;
+    		IN_PLACE = cfg.IN_PLACE || false;
+    		IS_ALLOWED_URI$1 = isRegex(cfg.ALLOWED_URI_REGEXP) ? cfg.ALLOWED_URI_REGEXP : IS_ALLOWED_URI;
+    		NAMESPACE = typeof cfg.NAMESPACE === "string" ? cfg.NAMESPACE : HTML_NAMESPACE;
+    		MATHML_TEXT_INTEGRATION_POINTS = _resolveObjectOption(cfg, "MATHML_TEXT_INTEGRATION_POINTS", DEFAULT_MATHML_TEXT_INTEGRATION_POINTS);
+    		HTML_INTEGRATION_POINTS = _resolveObjectOption(cfg, "HTML_INTEGRATION_POINTS", DEFAULT_HTML_INTEGRATION_POINTS);
+    		const customElementHandling = _resolveObjectOption(cfg, "CUSTOM_ELEMENT_HANDLING", DEFAULT_CUSTOM_ELEMENT_HANDLING);
+    		CUSTOM_ELEMENT_HANDLING = create$7(null);
+    		if (objectHasOwnProperty(customElementHandling, "tagNameCheck") && isRegexOrFunction(customElementHandling.tagNameCheck)) CUSTOM_ELEMENT_HANDLING.tagNameCheck = customElementHandling.tagNameCheck;
+    		if (objectHasOwnProperty(customElementHandling, "attributeNameCheck") && isRegexOrFunction(customElementHandling.attributeNameCheck)) CUSTOM_ELEMENT_HANDLING.attributeNameCheck = customElementHandling.attributeNameCheck;
+    		if (objectHasOwnProperty(customElementHandling, "allowCustomizedBuiltInElements") && typeof customElementHandling.allowCustomizedBuiltInElements === "boolean") CUSTOM_ELEMENT_HANDLING.allowCustomizedBuiltInElements = customElementHandling.allowCustomizedBuiltInElements;
+    		seal(CUSTOM_ELEMENT_HANDLING);
+    		if (SAFE_FOR_TEMPLATES) ALLOW_DATA_ATTR = false;
+    		if (RETURN_DOM_FRAGMENT) RETURN_DOM = true;
+    		if (USE_PROFILES) {
+    			if ((objectHasOwnProperty(cfg, "ALLOWED_TAGS") || objectHasOwnProperty(cfg, "ALLOWED_ATTR")) && typeof console !== "undefined" && typeof console.warn === "function") console.warn("DOMPurify: USE_PROFILES overrides ALLOWED_TAGS and ALLOWED_ATTR. Do not use these options together.");
+    			ALLOWED_TAGS = addToSet({}, text);
+    			ALLOWED_ATTR = create$7(null);
+    			if (USE_PROFILES.html === true) {
+    				addToSet(ALLOWED_TAGS, html$1);
+    				addToSet(ALLOWED_ATTR, html);
+    			}
+    			if (USE_PROFILES.svg === true) {
+    				addToSet(ALLOWED_TAGS, svg$1);
+    				addToSet(ALLOWED_ATTR, svg);
+    				addToSet(ALLOWED_ATTR, xml);
+    			}
+    			if (USE_PROFILES.svgFilters === true) {
+    				addToSet(ALLOWED_TAGS, svgFilters);
+    				addToSet(ALLOWED_ATTR, svg);
+    				addToSet(ALLOWED_ATTR, xml);
+    			}
+    			if (USE_PROFILES.mathMl === true) {
+    				addToSet(ALLOWED_TAGS, mathMl$1);
+    				addToSet(ALLOWED_ATTR, mathMl);
+    				addToSet(ALLOWED_ATTR, xml);
+    			}
+    		}
+    		EXTRA_ELEMENT_HANDLING.tagCheck = null;
+    		EXTRA_ELEMENT_HANDLING.attributeCheck = null;
+    		if (objectHasOwnProperty(cfg, "ADD_TAGS")) {
+    			if (typeof cfg.ADD_TAGS === "function") EXTRA_ELEMENT_HANDLING.tagCheck = cfg.ADD_TAGS;
+    			else if (arrayIsArray(cfg.ADD_TAGS)) {
+    				if (ALLOWED_TAGS === DEFAULT_ALLOWED_TAGS) ALLOWED_TAGS = cloneSet(ALLOWED_TAGS);
+    				addToSet(ALLOWED_TAGS, cfg.ADD_TAGS, transformCaseFunc);
+    			}
+    		}
+    		if (objectHasOwnProperty(cfg, "ADD_ATTR")) {
+    			if (typeof cfg.ADD_ATTR === "function") EXTRA_ELEMENT_HANDLING.attributeCheck = cfg.ADD_ATTR;
+    			else if (arrayIsArray(cfg.ADD_ATTR)) {
+    				if (ALLOWED_ATTR === DEFAULT_ALLOWED_ATTR) ALLOWED_ATTR = cloneSet(ALLOWED_ATTR);
+    				addToSet(ALLOWED_ATTR, cfg.ADD_ATTR, transformCaseFunc);
+    			}
+    		}
+    		if (objectHasOwnProperty(cfg, "ADD_FORBID_CONTENTS") && arrayIsArray(cfg.ADD_FORBID_CONTENTS)) {
+    			if (FORBID_CONTENTS === DEFAULT_FORBID_CONTENTS) FORBID_CONTENTS = cloneSet(FORBID_CONTENTS);
+    			addToSet(FORBID_CONTENTS, cfg.ADD_FORBID_CONTENTS, transformCaseFunc);
+    		}
+    		if (KEEP_CONTENT) ALLOWED_TAGS["#text"] = true;
+    		if (WHOLE_DOCUMENT) addToSet(ALLOWED_TAGS, [
+    			"html",
+    			"head",
+    			"body"
+    		]);
+    		if (ALLOWED_TAGS.table) {
+    			ALLOWED_TAGS.tbody = true;
+    			delete FORBID_TAGS.tbody;
+    		}
+    		if (cfg.TRUSTED_TYPES_POLICY) {
+    			if (typeof cfg.TRUSTED_TYPES_POLICY.createHTML !== "function") throw typeErrorCreate("TRUSTED_TYPES_POLICY configuration option must provide a \"createHTML\" hook.");
+    			if (typeof cfg.TRUSTED_TYPES_POLICY.createScriptURL !== "function") throw typeErrorCreate("TRUSTED_TYPES_POLICY configuration option must provide a \"createScriptURL\" hook.");
+    			const previousTrustedTypesPolicy = trustedTypesPolicy;
+    			trustedTypesPolicy = cfg.TRUSTED_TYPES_POLICY;
+    			try {
+    				emptyHTML = _createTrustedHTML("");
+    			} catch (error) {
+    				trustedTypesPolicy = previousTrustedTypesPolicy;
+    				throw error;
+    			}
+    		} else if (cfg.TRUSTED_TYPES_POLICY === null) {
+    			trustedTypesPolicy = void 0;
+    			emptyHTML = "";
+    		} else {
+    			if (trustedTypesPolicy === void 0) trustedTypesPolicy = _getDefaultTrustedTypesPolicy();
+    			if (trustedTypesPolicy && typeof emptyHTML === "string") emptyHTML = _createTrustedHTML("");
+    		}
+    		CONFIG = freeze(cfg);
+    	};
+    	const ALL_SVG_TAGS = addToSet({}, [
+    		...svg$1,
+    		...svgFilters,
+    		...svgDisallowed
+    	]);
+    	const ALL_MATHML_TAGS = addToSet({}, [...mathMl$1, ...mathMlDisallowed]);
+    	/**
+    	* Namespace rules for an element in the SVG namespace.
+    	*
+    	* @param tagName the element's lowercase tag name
+    	* @param parentNamespace the (possibly simulated) parent's namespace
+    	* @param parentTagName the parent's lowercase tag name
+    	* @returns true if a spec-compliant parser could produce this element
+    	*/
+    	const _checkSvgNamespace = function _checkSvgNamespace(tagName, parentNamespace, parentTagName) {
+    		if (parentNamespace === HTML_NAMESPACE) return tagName === "svg";
+    		if (parentNamespace === MATHML_NAMESPACE) return tagName === "svg" && (parentTagName === "annotation-xml" || MATHML_TEXT_INTEGRATION_POINTS[parentTagName]);
+    		return Boolean(ALL_SVG_TAGS[tagName]);
+    	};
+    	/**
+    	* Namespace rules for an element in the MathML namespace.
+    	*
+    	* @param tagName the element's lowercase tag name
+    	* @param parentNamespace the (possibly simulated) parent's namespace
+    	* @param parentTagName the parent's lowercase tag name
+    	* @returns true if a spec-compliant parser could produce this element
+    	*/
+    	const _checkMathMlNamespace = function _checkMathMlNamespace(tagName, parentNamespace, parentTagName) {
+    		if (parentNamespace === HTML_NAMESPACE) return tagName === "math";
+    		if (parentNamespace === SVG_NAMESPACE) return tagName === "math" && HTML_INTEGRATION_POINTS[parentTagName];
+    		return Boolean(ALL_MATHML_TAGS[tagName]);
+    	};
+    	/**
+    	* Namespace rules for an element in the HTML namespace.
+    	*
+    	* @param tagName the element's lowercase tag name
+    	* @param parentNamespace the (possibly simulated) parent's namespace
+    	* @param parentTagName the parent's lowercase tag name
+    	* @returns true if a spec-compliant parser could produce this element
+    	*/
+    	const _checkHtmlNamespace = function _checkHtmlNamespace(tagName, parentNamespace, parentTagName) {
+    		if (parentNamespace === SVG_NAMESPACE && !HTML_INTEGRATION_POINTS[parentTagName]) return false;
+    		if (parentNamespace === MATHML_NAMESPACE && !MATHML_TEXT_INTEGRATION_POINTS[parentTagName]) return false;
+    		return !ALL_MATHML_TAGS[tagName] && (COMMON_SVG_AND_HTML_ELEMENTS[tagName] || !ALL_SVG_TAGS[tagName]);
+    	};
+    	/**
+    	* @param element a DOM element whose namespace is being checked
+    	* @returns Return false if the element has a
+    	*  namespace that a spec-compliant parser would never
+    	*  return. Return true otherwise.
+    	*/
+    	const _checkValidNamespace = function _checkValidNamespace(element) {
+    		const elementNamespace = _readNamespaceURI(element);
+    		const tagName = stringToLowerCase(_readNodeName(element));
+    		const parentNode = getParentNode(element);
+    		let parentNamespace = NAMESPACE;
+    		let parentTagName = "template";
+    		if (parentNode && _readNodeType(parentNode) === NODE_TYPE.element) {
+    			parentNamespace = _readNamespaceURI(parentNode);
+    			parentTagName = stringToLowerCase(_readNodeName(parentNode));
+    		}
+    		if (!ALLOWED_NAMESPACES[elementNamespace]) return false;
+    		if (elementNamespace === SVG_NAMESPACE) return _checkSvgNamespace(tagName, parentNamespace, parentTagName);
+    		if (elementNamespace === MATHML_NAMESPACE) return _checkMathMlNamespace(tagName, parentNamespace, parentTagName);
+    		if (elementNamespace === HTML_NAMESPACE) return _checkHtmlNamespace(tagName, parentNamespace, parentTagName);
+    		return PARSER_MEDIA_TYPE === "application/xhtml+xml";
+    	};
+    	/**
+    	* _forceRemove
+    	*
+    	* @param node a DOM node
+    	*/
+    	const _forceRemove = function _forceRemove(node) {
+    		arrayPush(DOMPurify.removed, { element: node });
+    		_unmarkVisited(node);
+    		try {
+    			getParentNode(node).removeChild(node);
+    		} catch (_) {
+    			remove(node);
+    			if (!getParentNode(node)) throw typeErrorCreate("a node selected for removal could not be detached from its tree and cannot be safely returned; refusing to sanitize in place");
+    		}
+    	};
+    	/**
+    	* Removes an Attr node as that exact node, without book-keeping. Name-based
+    	* removal lowercases the name in HTML documents and would miss a
+    	* case-preserved one such as `ONERROR`, so it is only the fallback for
+    	* clobbered or detached nodes.
+    	*
+    	* @param element the element to strip the attribute from
+    	* @param attribute the Attr node to remove
+    	* @param name the attribute's name, for the fallback path
+    	*/
+    	const _stripAttributeNode = function _stripAttributeNode(element, attribute, name) {
+    		try {
+    			removeAttributeNode(element, attribute);
+    		} catch (_) {
+    			try {
+    				element.removeAttribute(name);
+    			} catch (_) {}
+    		}
+    	};
+    	/**
+    	* Fail-closed teardown of an in-place root: strip every disallowed attribute
+    	* in the subtree first, so nothing armed is left behind, then remove all
+    	* children and the root's own attributes.
+    	*
+    	* @param root the in-place root to empty
+    	*/
+    	const _neutralizeRoot = function _neutralizeRoot(root) {
+    		_neutralizeSubtree(root);
+    		const childNodes = getChildNodes(root);
+    		if (childNodes) arrayForEach(arraySlice(childNodes), (child) => {
+    			try {
+    				removeChild(root, child);
+    			} catch (_) {}
+    		});
+    		if (_readNodeType(root) === NODE_TYPE.element) _stripAttributes(root, false);
+    	};
+    	/**
+    	* Removes an attribute, preferably as its exact Attr node: name-based
+    	* removal lowercases the name in HTML documents and misses case-preserved
+    	* names, e.g. from imported XHTML.
+    	*
+    	* @param name an Attribute name
+    	* @param element a DOM node
+    	* @param attr the exact Attr node to remove, when the caller has it
+    	*/
+    	const _removeAttribute = function _removeAttribute(name, element, attr) {
+    		if (!attr) try {
+    			attr = element.getAttributeNode(name);
+    		} catch (_) {
+    			attr = null;
+    		}
+    		arrayPush(DOMPurify.removed, {
+    			attribute: attr || null,
+    			from: element
+    		});
+    		if (attr) _stripAttributeNode(element, attr, name);
+    		else try {
+    			element.removeAttribute(name);
+    		} catch (_) {}
+    		if (name === "is") {
+    			if (RETURN_DOM || RETURN_DOM_FRAGMENT) try {
+    				_forceRemove(element);
+    			} catch (_) {}
+    			else try {
+    				element.setAttribute(name, "");
+    			} catch (_) {}
+    		}
+    	};
+    	/**
+    	* Removes an element's attributes without book-keeping. Used to neutralize
+    	* nodes discarded from an in-place tree.
+    	*
+    	* @param element the element to strip
+    	* @param keepAllowed whether attributes on the allowlist stay
+    	*/
+    	const _stripAttributes = function _stripAttributes(element, keepAllowed) {
+    		const attributes = getAttributes(element);
+    		if (!attributes) return;
+    		for (let i = attributes.length - 1; i >= 0; --i) {
+    			const attribute = attributes[i];
+    			const name = attribute && attribute.name;
+    			if (typeof name === "string" && !(keepAllowed && ALLOWED_ATTR[transformCaseFunc(name)])) _stripAttributeNode(element, attribute, name);
+    		}
+    	};
+    	/**
+    	* Iterative depth-first walk, so deep trees cannot overflow the call stack,
+    	* reading through the cached getters, so clobbering cannot hide children.
+    	* When `visit` returns false, the node's children are skipped. With
+    	* `intoShadow`, open shadow roots are walked after their host's children.
+    	*
+    	* @param root where to start
+    	* @param visit called for every node
+    	* @param intoShadow whether to enter open shadow roots
+    	*/
+    	const _walkTree = function _walkTree(root, visit) {
+    		let intoShadow = arguments.length > 2 && arguments[2] !== void 0 ? arguments[2] : false;
+    		const stack = [root];
+    		while (stack.length > 0) {
+    			const node = stack.pop();
+    			if (visit(node) === false) continue;
+    			if (intoShadow && _readNodeType(node) === NODE_TYPE.element) {
+    				const shadowRoot = getShadowRoot(node);
+    				if (_isDocumentFragment(shadowRoot)) stack.push(shadowRoot);
+    			}
+    			const childNodes = getChildNodes(node);
+    			if (childNodes) for (let i = childNodes.length - 1; i >= 0; --i) stack.push(childNodes[i]);
+    		}
+    	};
+    	/**
+    	* Strips disallowed attributes from every element of a discarded subtree,
+    	* so a handler that is already queued (a loading image) cannot fire.
+    	*
+    	* @param root the root of a removed subtree
+    	*/
+    	const _neutralizeSubtree = function _neutralizeSubtree(root) {
+    		_walkTree(root, (node) => {
+    			if (_readNodeType(node) === NODE_TYPE.element) _stripAttributes(node, true);
+    		});
+    	};
+    	/**
+    	* All nodes under `root`, root first, including open shadow roots. Template
+    	* content is not entered, it is inert.
+    	*
+    	* @param root the in-place root
+    	* @return the nodes
+    	*/
+    	const _collectLiveNodes = function _collectLiveNodes(root) {
+    		const nodes = [];
+    		_walkTree(root, (node) => {
+    			nodes.push(node);
+    		}, true);
+    		return nodes;
+    	};
+    	/**
+    	* Strips disallowed attributes from every element that was under the
+    	* in-place root when the call started and no longer is, whatever removed
+    	* or moved it.
+    	*
+    	* @param root the in-place root
+    	* @param before the root's nodes, collected before the walk
+    	*/
+    	const _neutralizeEscapedElements = function _neutralizeEscapedElements(root, before) {
+    		const reachable = setCreate();
+    		arrayForEach(_collectLiveNodes(root), (node) => {
+    			if (_readNodeType(node) === NODE_TYPE.element) setAdd(reachable, node);
+    		});
+    		arrayForEach(before, (node) => {
+    			if (_readNodeType(node) === NODE_TYPE.element && !setHas(reachable, node)) _stripAttributes(node, true);
+    		});
+    	};
+    	/**
+    	* Neutralizes everything that left the in-place tree during the call: what
+    	* DOMPurify removed, and what hooks or custom elements removed or moved out.
+    	*
+    	* @param root the in-place root
+    	* @param before the root's nodes, collected before the walk
+    	* @return true if the root itself was removed
+    	*/
+    	const _neutralizeDiscarded = function _neutralizeDiscarded(root, before) {
+    		let rootRemoved = false;
+    		arrayForEach(DOMPurify.removed, (entry) => {
+    			if (entry.element) {
+    				rootRemoved = rootRemoved || entry.element === root;
+    				_neutralizeSubtree(entry.element);
+    			}
+    		});
+    		_neutralizeEscapedElements(root, before);
+    		return rootRemoved;
+    	};
+    	/**
+    	* Fail-closed teardown of an in-place tree that cannot be returned: empties
+    	* the root and neutralizes everything that was under it, open shadow roots
+    	* included.
+    	*
+    	* @param root the in-place root
+    	* @param before the root's nodes, collected before the walk
+    	*/
+    	const _failClosed = function _failClosed(root, before) {
+    		_neutralizeRoot(root);
+    		_neutralizeDiscarded(root, before);
+    	};
+    	const MAX_UNVISITED_ROUNDS = 8;
+    	/**
+    	* The walk only moves forward, so a node moved to a position it already
+    	* passed is never visited. Give every original node that is still in the
+    	* tree but unvisited the normal treatment, hooks included. Nodes created
+    	* during the call are left alone. Fails closed if the tree keeps changing.
+    	*
+    	* @param root the in-place root
+    	* @param before the root's nodes, collected before the walk
+    	*/
+    	const _sanitizeUnvisitedNodes = function _sanitizeUnvisitedNodes(root, before) {
+    		const visited = IN_PLACE_VISITED;
+    		let original = null;
+    		const getOriginal = () => {
+    			if (!original) {
+    				original = setCreate();
+    				arrayForEach(before, (beforeNode) => {
+    					setAdd(original, beforeNode);
+    				});
+    			}
+    			return original;
+    		};
+    		for (let round = 0;; round++) {
+    			const live = _collectLiveNodes(root);
+    			const containers = [root];
+    			let pending = false;
+    			arrayForEach(live, (node) => {
+    				if (_readNodeType(node) === NODE_TYPE.documentFragment) arrayPush(containers, node);
+    				else if (!pending && !setHas(visited, node)) pending = setHas(getOriginal(), node);
+    			});
+    			if (!pending) return;
+    			if (round >= MAX_UNVISITED_ROUNDS) throw typeErrorCreate("the tree kept changing during in-place sanitization; refusing to return it");
+    			arrayForEach(containers, (container, index) => {
+    				_sanitizeUnvisitedIn(container, index > 0, root, getOriginal());
+    			});
+    		}
+    	};
+    	/**
+    	* One _sanitizeUnvisitedNodes pass over the root or an open shadow root.
+    	*
+    	* @param container the root or an open shadow root
+    	* @param inShadow whether container is a shadow root
+    	* @param root the in-place root
+    	* @param original the root's nodes collected before the walk, as a set
+    	*/
+    	const _sanitizeUnvisitedIn = function _sanitizeUnvisitedIn(container, inShadow, root, original) {
+    		const iterator = _createNodeIterator(container);
+    		let node;
+    		while (node = iterator.nextNode()) {
+    			if (!setHas(original, node) || setHas(IN_PLACE_VISITED, node)) continue;
+    			if (inShadow) _executeHooks(hooks.uponSanitizeShadowNode, node, null);
+    			_sanitizeNode(node, root);
+    		}
+    	};
+    	/**
+    	* Records that _sanitizeElements processed `node`. No-op outside IN_PLACE.
+    	* Fails closed when a node that left the tree comes back too often.
+    	*
+    	* @param node the node being processed
+    	*/
+    	const _markVisited = function _markVisited(node) {
+    		if (!IN_PLACE_VISITED) return;
+    		setAdd(IN_PLACE_VISITED, node);
+    		const returns = mapGet(IN_PLACE_RETURNS, node);
+    		if (returns === void 0) return;
+    		if (returns >= MAX_UNVISITED_ROUNDS) throw typeErrorCreate("the tree kept changing during in-place sanitization; refusing to return it");
+    		mapSet(IN_PLACE_RETURNS, node, returns + 1);
+    	};
+    	/**
+    	* Forgets that `node` was processed: it was removed or detached. If a hook
+    	* or custom element puts it back, _sanitizeUnvisitedNodes handles it again.
+    	*
+    	* @param node the node that left the tree
+    	*/
+    	const _unmarkVisited = function _unmarkVisited(node) {
+    		if (!IN_PLACE_VISITED) return;
+    		setDelete(IN_PLACE_VISITED, node);
+    		if (mapGet(IN_PLACE_RETURNS, node) === void 0) mapSet(IN_PLACE_RETURNS, node, 0);
+    	};
+    	/**
+    	* Patch-linkage attributes (declarative partial updates): `patchsrc`
+    	* always, `for` everywhere except on <label> and <output>. Gated on
+    	* SAFE_FOR_XML. Shared by the IN_PLACE pre-pass and _isValidAttribute.
+    	*
+    	* @param lcName the transformCaseFunc'd attribute name
+    	* @param lcTag the transformCaseFunc'd tag name of the carrying element
+    	* @return true if the attribute is patch linkage and must be dropped
+    	*/
+    	const _isPatchLinkageAttribute = function _isPatchLinkageAttribute(lcName, lcTag) {
+    		if (!SAFE_FOR_XML) return false;
+    		if (lcName === "patchsrc") return true;
+    		return lcName === "for" && lcTag !== "label" && lcTag !== "output";
+    	};
+    	/**
+    	* IN_PLACE pre-pass: sever all patch linkage before the walk, so no patch
+    	* can fire mid-walk into a part of the tree the walker already passed.
+    	* Removes range markers (processing instructions, comments with markup)
+    	* and strips linkage attributes. It cannot undo a patch that already fired.
+    	*
+    	* TODO: if the shipped feature can patch through `for` on <label>/<output>,
+    	* drop that pair here too.
+    	*
+    	* @param root the in-place root to sweep
+    	*/
+    	const _neutralizePatchLinkage = function _neutralizePatchLinkage(root) {
+    		if (!SAFE_FOR_XML) return;
+    		_walkTree(root, (node) => {
+    			const nodeType = _readNodeType(node);
+    			if (nodeType === NODE_TYPE.processingInstruction || nodeType === NODE_TYPE.comment && regExpTest(COMMENT_MARKUP_PROBE, node.data)) {
+    				try {
+    					remove(node);
+    				} catch (_) {}
+    				return false;
+    			}
+    			if (nodeType === NODE_TYPE.element) {
+    				const element = node;
+    				const lcTag = transformCaseFunc(_readNodeName(node));
+    				try {
+    					if (element.hasAttribute && element.hasAttribute("patchsrc")) element.removeAttribute("patchsrc");
+    					if (element.hasAttribute && element.hasAttribute("for") && _isPatchLinkageAttribute("for", lcTag)) element.removeAttribute("for");
+    				} catch (_) {}
+    			}
+    			return true;
+    		});
+    	};
+    	/**
+    	* _initDocument
+    	*
+    	* @param dirty - a string of dirty markup
+    	* @return a DOM, filled with the dirty markup
+    	*/
+    	const _initDocument = function _initDocument(dirty) {
+    		let doc = null;
+    		let leadingWhitespace = null;
+    		if (FORCE_BODY) dirty = "<remove></remove>" + dirty;
+    		else {
+    			const matches = stringMatch(dirty, LEADING_WHITESPACE);
+    			leadingWhitespace = matches && matches[0];
+    		}
+    		if (PARSER_MEDIA_TYPE === "application/xhtml+xml" && NAMESPACE === HTML_NAMESPACE) dirty = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head></head><body>" + dirty + "</body></html>";
+    		const dirtyPayload = trustedTypesPolicy ? _createTrustedHTML(dirty) : dirty;
+    		if (NAMESPACE === HTML_NAMESPACE) try {
+    			doc = new DOMParser().parseFromString(dirtyPayload, PARSER_MEDIA_TYPE);
+    		} catch (_) {}
+    		if (!doc || !doc.documentElement) {
+    			doc = implementation.createDocument(NAMESPACE, "template", null);
+    			try {
+    				doc.documentElement.innerHTML = IS_EMPTY_INPUT ? emptyHTML : dirtyPayload;
+    			} catch (_) {}
+    		}
+    		const body = doc.body || doc.documentElement;
+    		if (dirty && leadingWhitespace) body.insertBefore(document.createTextNode(leadingWhitespace), body.childNodes[0] || null);
+    		if (NAMESPACE === HTML_NAMESPACE) return getElementsByTagName.call(doc, WHOLE_DOCUMENT ? "html" : "body")[0];
+    		return WHOLE_DOCUMENT ? doc.documentElement : body;
+    	};
+    	/**
+    	* Creates a NodeIterator over `root`. ownerDocument is read through the
+    	* cached getter: a form child named "ownerDocument" shadows the direct
+    	* read and would make createNodeIterator throw.
+    	*
+    	* @param root The node to start traversing on.
+    	* @param characterDataOnly whether to skip elements
+    	* @return The created NodeIterator
+    	*/
+    	const _createNodeIterator = function _createNodeIterator(root) {
+    		let characterDataOnly = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : false;
+    		const doc = getOwnerDocument ? getOwnerDocument(root) : root.ownerDocument;
+    		return createNodeIterator.call(doc || root, root, (characterDataOnly ? 0 : NodeFilter.SHOW_ELEMENT) | NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_PROCESSING_INSTRUCTION | NodeFilter.SHOW_CDATA_SECTION, null);
+    	};
+    	/**
+    	* Replace template expression syntax (mustache, ERB, template
+    	* literal) with a space; shared by all SAFE_FOR_TEMPLATES scrub
+    	* sites. Order matters: mustache, then ERB, then template literal.
+    	*
+    	* @param value the string to scrub
+    	* @returns the scrubbed string
+    	*/
+    	const _stripTemplateExpressions = function _stripTemplateExpressions(value) {
+    		value = stringReplace(value, MUSTACHE_EXPR$1, " ");
+    		value = stringReplace(value, ERB_EXPR$1, " ");
+    		value = stringReplace(value, TMPLIT_EXPR$1, " ");
+    		return value;
+    	};
+    	/**
+    	* Strips template expressions from the character data under `node`,
+    	* template contents included. Runs after the walk, since an expression can
+    	* also form when a removed element leaves two text nodes adjacent. Works on
+    	* the nodes rather than on markup, which keeps node references intact and
+    	* sees `<%` unescaped. Attribute values are handled in _sanitizeAttributes.
+    	*
+    	* @param node The root element whose character data should be scrubbed.
+    	*/
+    	const _scrubTemplateExpressions2 = function _scrubTemplateExpressions(node) {
+    		var _node$querySelectorAl;
+    		_scrubOwnCharacterData(node);
+    		const templates = (_node$querySelectorAl = node.querySelectorAll) === null || _node$querySelectorAl === void 0 ? void 0 : _node$querySelectorAl.call(node, "template");
+    		if (templates) arrayForEach(templates, (tmpl) => {
+    			if (_isDocumentFragment(tmpl.content)) _scrubTemplateExpressions2(tmpl.content);
+    		});
+    	};
+    	const TABLE_STRUCTURE = "table,tbody,thead,tfoot,tr,colgroup";
+    	const TABLE_CONTENT = addToSet({}, [
+    		"caption",
+    		"colgroup",
+    		"col",
+    		"thead",
+    		"tbody",
+    		"tfoot",
+    		"tr",
+    		"td",
+    		"th",
+    		"style",
+    		"script",
+    		"template"
+    	]);
+    	/**
+    	* Moves content the HTML parser would foster-parent to where it would put
+    	* it: in front of the table. Only a tree the parser did not build, or one
+    	* changed after the parse, holds such content. Without this, a reparse
+    	* reorders the text and can join fragments that were not neighbours.
+    	*
+    	* @param root The root whose tables should be checked.
+    	*/
+    	const _fosterTableContent = function _fosterTableContent(root) {
+    		var _root$querySelectorAl;
+    		if (PARSER_MEDIA_TYPE === "application/xhtml+xml") return;
+    		const structures = (_root$querySelectorAl = root.querySelectorAll) === null || _root$querySelectorAl === void 0 ? void 0 : _root$querySelectorAl.call(root, TABLE_STRUCTURE);
+    		if (!structures || structures.length === 0) return;
+    		arrayForEach(structures, (structure) => {
+    			arrayForEach(arraySlice(getChildNodes(structure)), (child) => {
+    				const nodeType = _readNodeType(child);
+    				if (!(nodeType === NODE_TYPE.text ? regExpTest(NON_WHITESPACE, child.data) : nodeType === NODE_TYPE.element && !TABLE_CONTENT[stringToLowerCase(_readNodeName(child))])) return;
+    				let table = structure;
+    				while (table && stringToLowerCase(_readNodeName(table)) !== "table") table = table === root ? null : getParentNode(table);
+    				const tableParent = table && table !== root ? getParentNode(table) : null;
+    				if (tableParent) try {
+    					tableParent.insertBefore(child, table);
+    				} catch (_) {}
+    			});
+    		});
+    	};
+    	/**
+    	* Normalizes `node` and strips template expressions from its own character
+    	* data. Template contents and shadow roots are not entered, their own
+    	* _sanitizeShadowDOM call scrubs them.
+    	*
+    	* @param node The root whose own character data should be scrubbed.
+    	*/
+    	const _scrubOwnCharacterData = function _scrubOwnCharacterData(node) {
+    		_fosterTableContent(node);
+    		node.normalize();
+    		const walker = _createNodeIterator(node, true);
+    		let previousText = null;
+    		let currentNode = walker.nextNode();
+    		while (currentNode) {
+    			let data = currentNode.data;
+    			if (regExpTest(NUL, data)) {
+    				data = stringReplace(data, NUL, "");
+    				currentNode.data = data;
+    			}
+    			if (regExpTest(TMPL_MARKER, data)) {
+    				data = _stripTemplateExpressions(data);
+    				currentNode.data = data;
+    			}
+    			if (data && _readNodeType(currentNode) === NODE_TYPE.text) {
+    				if (previousText) {
+    					const tail = previousText.data;
+    					const boundary = tail[tail.length - 1] + data[0];
+    					if (regExpTest(TMPL_MARKER, boundary)) previousText.data = _stripTemplateExpressions(tail + data[0]);
+    				}
+    				previousText = currentNode;
+    			}
+    			currentNode = walker.nextNode();
+    		}
+    	};
+    	/**
+    	* Detects DOM clobbering on a form, the only element whose named children
+    	* shadow its own properties. Each probe compares a direct read with what
+    	* the property has to be.
+    	*
+    	* @param element element to check for clobbering attacks
+    	* @return true if clobbered, false if safe
+    	*/
+    	const _isClobbered = function _isClobbered(element) {
+    		const realTagName = getNodeName ? getNodeName(element) : null;
+    		if (typeof realTagName !== "string") return false;
+    		if (transformCaseFunc(realTagName) !== "form") return false;
+    		return typeof element.nodeName !== "string" || typeof element.textContent !== "string" || typeof element.removeChild !== "function" || element.attributes !== getAttributes(element) || typeof element.removeAttribute !== "function" || typeof element.removeAttributeNode !== "function" || typeof element.getAttributeNode !== "function" || typeof element.setAttribute !== "function" || typeof element.namespaceURI !== "string" || typeof element.insertBefore !== "function" || typeof element.hasChildNodes !== "function" || element.nodeType !== getNodeType(element) || element.childNodes !== getChildNodes(element);
+    	};
+    	/**
+    	* Reads nodeType through the cached getter, so the result holds for nodes
+    	* from any realm (GHSA-4w3q-35jp-p934) and cannot be clobbered.
+    	*
+    	* @param value anything
+    	* @return the node type, or null if value is not a DOM node
+    	*/
+    	const _nodeTypeOf = function _nodeTypeOf(value) {
+    		if (!getNodeType || typeof value !== "object" || value === null) return null;
+    		try {
+    			const nodeType = getNodeType(value);
+    			return typeof nodeType === "number" ? nodeType : null;
+    		} catch (_) {
+    			return null;
+    		}
+    	};
+    	const _isDocumentFragment = function _isDocumentFragment(value) {
+    		return _nodeTypeOf(value) === NODE_TYPE.documentFragment;
+    	};
+    	const _isNode = function _isNode(value) {
+    		return _nodeTypeOf(value) !== null;
+    	};
+    	function _executeHooks(hooks, currentNode, data) {
+    		if (hooks.length === 0) return;
+    		arrayForEach(hooks, (hook) => {
+    			hook.call(DOMPurify, currentNode, data, CONFIG);
+    		});
+    	}
+    	/**
+    	* Elements in a state the HTML parser never produces: a void element with
+    	* children, a text-only element with an element child or, for literal-text
+    	* elements, with markup-like text. See VOID_ELEMENTS, LITERAL_TEXT_ELEMENTS
+    	* and ESCAPABLE_TEXT_ELEMENTS. Reads textContent, as an XML document
+    	* escapes innerHTML. Elements only: a processing instruction's nodeName is
+    	* its target and can collide with these names.
+    	*
+    	* @param currentNode the element to inspect
+    	* @param tagName the element's transformCaseFunc'd tag name
+    	* @return true if the element must be removed
+    	*/
+    	const _isMalformedElement = function _isMalformedElement(currentNode, tagName) {
+    		const isVoid = Boolean(VOID_ELEMENTS[tagName]);
+    		const literal = Boolean(LITERAL_TEXT_ELEMENTS[tagName]);
+    		if (!isVoid && !literal && !ESCAPABLE_TEXT_ELEMENTS[tagName]) return false;
+    		if (_readNamespaceURI(currentNode) !== HTML_NAMESPACE) return false;
+    		if (isVoid) return currentNode.hasChildNodes();
+    		if (_isNode(currentNode.firstElementChild)) return true;
+    		return literal && typeof currentNode.textContent === "string" && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.textContent);
+    	};
+    	/**
+    	* Structural-threat checks that condemn a node regardless of the
+    	* allowlists: mXSS via namespace confusion, risky CSS construction,
+    	* processing instructions, markup-bearing comments. Pure predicate;
+    	* the caller removes. Check order is load-bearing.
+    	*
+    	* @param currentNode the node to inspect
+    	* @param tagName the node's transformCaseFunc'd tag name
+    	* @param nodeType the node's type, read through the cached getter
+    	* @return true if the node must be removed
+    	*/
+    	const _isUnsafeNode = function _isUnsafeNode(currentNode, tagName, nodeType) {
+    		if (SAFE_FOR_XML && nodeType === NODE_TYPE.element && currentNode.hasChildNodes() && !_isNode(currentNode.firstElementChild) && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.textContent) && regExpTest(ELEMENT_MARKUP_PROBE, currentNode.innerHTML)) return true;
+    		if (SAFE_FOR_XML && nodeType === NODE_TYPE.element && _isMalformedElement(currentNode, tagName)) return true;
+    		if (nodeType === NODE_TYPE.processingInstruction) return true;
+    		if (SAFE_FOR_XML && nodeType === NODE_TYPE.comment && regExpTest(COMMENT_UNSAFE, currentNode.data)) return true;
+    		return false;
+    	};
+    	/**
+    	* Evaluate a CUSTOM_ELEMENT_HANDLING check (a RegExp or a predicate
+    	* function, per the validation in _parseConfig) against a name.
+    	* Additional arguments are forwarded to predicate functions - the
+    	* attributeNameCheck predicate receives the tag name as its second
+    	* argument. A null/absent check never matches.
+    	*
+    	* @param check the configured tagNameCheck / attributeNameCheck value
+    	* @param name the name to test
+    	* @param args extra arguments forwarded to a predicate function
+    	* @return true if the check matches the name
+    	*/
+    	const _matchesNameCheck = function _matchesNameCheck(check, name) {
+    		if (check instanceof RegExp) return regExpTest(check, name);
+    		if (check instanceof Function) {
+    			for (var _len = arguments.length, args = new Array(_len > 2 ? _len - 2 : 0), _key = 2; _key < _len; _key++) args[_key - 2] = arguments[_key];
+    			return Boolean(check(name, ...args));
+    		}
+    		return false;
+    	};
+    	/**
+    	* Handles a node whose tag is forbidden or not allowlisted: hoists its
+    	* content per KEEP_CONTENT and removes it. The one exception is a custom
+    	* element allowed via CUSTOM_ELEMENT_HANDLING, which is kept.
+    	*
+    	* @param currentNode the disallowed node
+    	* @param tagName the node's transformCaseFunc'd tag name
+    	* @return true if the node was removed, false if kept
+    	*/
+    	const _sanitizeDisallowedNode = function _sanitizeDisallowedNode(currentNode, tagName, root) {
+    		if (!FORBID_TAGS[tagName] && _isBasicCustomElement(tagName) && _matchesNameCheck(CUSTOM_ELEMENT_HANDLING.tagNameCheck, tagName)) return false;
+    		if (KEEP_CONTENT && !FORBID_CONTENTS[tagName] && !FORBID_CONTENTS[stringToLowerCase(tagName)]) {
+    			const parentNode = getParentNode(currentNode);
+    			const childNodes = getChildNodes(currentNode);
+    			if (childNodes && parentNode) {
+    				const childCount = childNodes.length;
+    				for (let i = childCount - 1; i >= 0; --i) {
+    					const hoisted = currentNode === root ? cloneNode(childNodes[i], true) : childNodes[i];
+    					parentNode.insertBefore(hoisted, getNextSibling(currentNode));
+    				}
+    			}
+    		}
+    		_forceRemove(currentNode);
+    		return true;
+    	};
+    	/**
+    	* Forks an allowlist off its shared binding (the instance default or the
+    	* setConfig() capture) before a hook sees it, so a hook's widening stays
+    	* within the call. A set that is already call-local is returned as is.
+    	*
+    	* @param hookList the uponSanitize* hook array for this event
+    	* @param set the current ALLOWED_TAGS / ALLOWED_ATTR binding
+    	* @param defaultSet the per-instance DEFAULT_ALLOWED_* constant
+    	* @param setConfigSet the captured setConfig() binding, or null
+    	* @return a call-local clone if a hook is present and set is still shared,
+    	*   else set unchanged
+    	*/
+    	const _forkSharedAllowlist = function _forkSharedAllowlist(hookList, set, defaultSet, setConfigSet) {
+    		if (hookList.length === 0) return set;
+    		return set === defaultSet || set === setConfigSet ? cloneSet(set) : set;
+    	};
+    	/**
+    	* A hook may have detached the node it was called for. If so, treat it as
+    	* removed and stop processing it; the walk root is exempt. On the IN_PLACE
+    	* path the detached subtree is neutralized right away.
+    	*
+    	* @param currentNode the node a hook may have detached
+    	* @param root the current walk root
+    	* @return true if the node was detached
+    	*/
+    	const _handleHookDetachedNode = function _handleHookDetachedNode(currentNode, root) {
+    		if (currentNode === root || getParentNode(currentNode) !== null) return false;
+    		if (IN_PLACE) _neutralizeSubtree(currentNode);
+    		_unmarkVisited(currentNode);
+    		return true;
+    	};
+    	/**
+    	* _sanitizeElements
+    	*
+    	* @protect nodeName
+    	* @protect textContent
+    	* @protect removeChild
+    	* @param currentNode to check for permission to exist
+    	* @return true if node was killed, false if left alive
+    	*/
+    	const _sanitizeElements = function _sanitizeElements(currentNode, root) {
+    		_markVisited(currentNode);
+    		_executeHooks(hooks.beforeSanitizeElements, currentNode, null);
+    		if (_handleHookDetachedNode(currentNode, root)) return true;
+    		if (_isClobbered(currentNode)) {
+    			_forceRemove(currentNode);
+    			return true;
+    		}
+    		const tagName = transformCaseFunc(_readNodeName(currentNode));
+    		const nodeType = _readNodeType(currentNode);
+    		ALLOWED_TAGS = _forkSharedAllowlist(hooks.uponSanitizeElement, ALLOWED_TAGS, DEFAULT_ALLOWED_TAGS, SET_CONFIG_ALLOWED_TAGS);
+    		_executeHooks(hooks.uponSanitizeElement, currentNode, {
+    			tagName,
+    			allowedTags: ALLOWED_TAGS
+    		});
+    		if (_handleHookDetachedNode(currentNode, root)) return true;
+    		if (_isUnsafeNode(currentNode, tagName, nodeType)) {
+    			_forceRemove(currentNode);
+    			return true;
+    		}
+    		if ((FORBID_TAGS[tagName] || !(EXTRA_ELEMENT_HANDLING.tagCheck instanceof Function && EXTRA_ELEMENT_HANDLING.tagCheck(tagName)) && !ALLOWED_TAGS[tagName]) && _sanitizeDisallowedNode(currentNode, tagName, root)) return true;
+    		if (nodeType === NODE_TYPE.element && !_checkValidNamespace(currentNode)) {
+    			_forceRemove(currentNode);
+    			return true;
+    		}
+    		if ((tagName === "noscript" || tagName === "noembed" || tagName === "noframes") && regExpTest(FALLBACK_TAG_CLOSE, currentNode.innerHTML)) {
+    			_forceRemove(currentNode);
+    			return true;
+    		}
+    		if (SAFE_FOR_TEMPLATES && nodeType === NODE_TYPE.text) {
+    			const text = currentNode.textContent;
+    			const content = _stripTemplateExpressions(text);
+    			if (text !== content) {
+    				arrayPush(DOMPurify.removed, { element: currentNode.cloneNode() });
+    				currentNode.textContent = content;
+    			}
+    		}
+    		_executeHooks(hooks.afterSanitizeElements, currentNode, null);
+    		return _handleHookDetachedNode(currentNode, root);
+    	};
+    	/**
+    	* _isValidAttribute
+    	*
+    	* @param lcTag Lowercase tag name of containing element.
+    	* @param lcName Lowercase attribute name.
+    	* @param value Attribute value.
+    	* @return Returns true if `value` is valid, otherwise false.
+    	*/
+    	const _isValidAttribute = function _isValidAttribute(lcTag, lcName, value) {
+    		if (FORBID_ATTR[lcName]) return false;
+    		if (_isPatchLinkageAttribute(lcName, lcTag)) return false;
+    		if (SANITIZE_DOM && (lcName === "id" || lcName === "name") && (value in document || value in formElement)) return false;
+    		const nameIsPermitted = ALLOWED_ATTR[lcName] || EXTRA_ELEMENT_HANDLING.attributeCheck instanceof Function && EXTRA_ELEMENT_HANDLING.attributeCheck(lcName, lcTag);
+    		if (ALLOW_DATA_ATTR && regExpTest(DATA_ATTR$1, lcName)) return true;
+    		if (ALLOW_ARIA_ATTR && regExpTest(ARIA_ATTR$1, lcName)) return true;
+    		if (!nameIsPermitted) return _isBasicCustomElement(lcTag) && _matchesNameCheck(CUSTOM_ELEMENT_HANDLING.tagNameCheck, lcTag) && _matchesNameCheck(CUSTOM_ELEMENT_HANDLING.attributeNameCheck, lcName, lcTag) || lcName === "is" && CUSTOM_ELEMENT_HANDLING.allowCustomizedBuiltInElements && _matchesNameCheck(CUSTOM_ELEMENT_HANDLING.tagNameCheck, value);
+    		if (URI_SAFE_ATTRIBUTES[lcName]) return true;
+    		const compactValue = stringReplace(value, ATTR_WHITESPACE$1, "");
+    		if (regExpTest(IS_ALLOWED_URI$1, compactValue)) return true;
+    		if ((lcName === "src" || lcName === "xlink:href" || lcName === "href") && lcTag !== "script" && stringIndexOf(value, "data:") === 0 && DATA_URI_TAGS[lcTag]) return true;
+    		if (ALLOW_UNKNOWN_PROTOCOLS && !regExpTest(IS_SCRIPT_OR_DATA$1, compactValue)) return true;
+    		return !value;
+    	};
+    	const RESERVED_CUSTOM_ELEMENT_NAMES = addToSet({}, [
+    		"annotation-xml",
+    		"color-profile",
+    		"font-face",
+    		"font-face-format",
+    		"font-face-name",
+    		"font-face-src",
+    		"font-face-uri",
+    		"missing-glyph"
+    	]);
+    	/**
+    	* _isBasicCustomElement
+    	* checks if at least one dash is included in tagName, and it's not the first char
+    	* for more sophisticated checking see https://github.com/sindresorhus/validate-element-name
+    	*
+    	* @param tagName name of the tag of the node to sanitize
+    	* @returns Returns true if the tag name meets the basic criteria for a custom element, otherwise false.
+    	*/
+    	const _isBasicCustomElement = function _isBasicCustomElement(tagName) {
+    		return !RESERVED_CUSTOM_ELEMENT_NAMES[stringToLowerCase(tagName)] && regExpTest(CUSTOM_ELEMENT$1, tagName);
+    	};
+    	/**
+    	* Wrap an attribute value in the matching Trusted Types object when
+    	* the active policy requires it. Namespaced attributes pass through
+    	* unchanged (no TT support yet, see
+    	* https://bugs.chromium.org/p/chromium/issues/detail?id=1305293).
+    	*
+    	* @param lcTag lowercase tag name of the containing element
+    	* @param lcName lowercase attribute name
+    	* @param namespaceURI the attribute's namespace, if any
+    	* @param value the attribute value to wrap
+    	* @return the value, wrapped when Trusted Types demand it
+    	*/
+    	const _applyTrustedTypesToAttribute = function _applyTrustedTypesToAttribute(lcTag, lcName, namespaceURI, value) {
+    		if (trustedTypesPolicy && typeof trustedTypes === "object" && typeof trustedTypes.getAttributeType === "function" && !namespaceURI) switch (trustedTypes.getAttributeType(lcTag, lcName)) {
+    			case "TrustedHTML": return _createTrustedHTML(value);
+    			case "TrustedScriptURL": return _createTrustedScriptURL(value);
+    		}
+    		return value;
+    	};
+    	/**
+    	* Writes a changed attribute value back. If the new value clobbers, the
+    	* element is removed; if the write fails, the attribute is.
+    	*
+    	* @param currentNode the element carrying the attribute
+    	* @param name the attribute name as present on the element
+    	* @param namespaceURI the attribute's namespace, if any
+    	* @param value the new attribute value
+    	* @return true if the value was written without introducing clobbering
+    	*/
+    	const _setAttributeValue = function _setAttributeValue(currentNode, name, namespaceURI, value) {
+    		try {
+    			if (namespaceURI) currentNode.setAttributeNS(namespaceURI, name, value);
+    			else currentNode.setAttribute(name, value);
+    			if (_isClobbered(currentNode)) {
+    				_forceRemove(currentNode);
+    				return false;
+    			}
+    			return true;
+    		} catch (_) {
+    			_removeAttribute(name, currentNode);
+    			return false;
+    		}
+    	};
+    	/**
+    	* Value checks that apply before a hook can force-keep an attribute. Also
+    	* used by isValidAttribute(), so it never approves a value that sanitize()
+    	* would strip.
+    	*
+    	* @param name the attribute name as found on the node (case preserved)
+    	* @param value the attribute value
+    	* @returns true if the attribute must be removed because of its value
+    	*/
+    	const _isUnsafeAttributeValue = function _isUnsafeAttributeValue(name, value) {
+    		if (SAFE_FOR_XML && regExpTest(ATTR_VALUE_BREAKOUT, value)) return true;
+    		return stringToLowerCase(name) === "attributename" && stringIndexOf(value, "href") !== -1;
+    	};
+    	/**
+    	* _sanitizeAttributes
+    	*
+    	* @protect attributes
+    	* @protect nodeName
+    	* @protect removeAttribute
+    	* @protect setAttribute
+    	*
+    	* @param currentNode to sanitize
+    	* @param root the current walk root
+    	*/
+    	const _sanitizeAttributes = function _sanitizeAttributes(currentNode, root) {
+    		_executeHooks(hooks.beforeSanitizeAttributes, currentNode, null);
+    		if (_handleHookDetachedNode(currentNode, root)) return;
+    		const attributes = _readAttributes(currentNode);
+    		if (!attributes || _isClobbered(currentNode)) return;
+    		ALLOWED_ATTR = _forkSharedAllowlist(hooks.uponSanitizeAttribute, ALLOWED_ATTR, DEFAULT_ALLOWED_ATTR, SET_CONFIG_ALLOWED_ATTR);
+    		const hookEvent = {
+    			attrName: "",
+    			attrValue: "",
+    			keepAttr: true,
+    			allowedAttributes: ALLOWED_ATTR,
+    			forceKeepAttr: void 0
+    		};
+    		let l = attributes.length;
+    		const lcTag = transformCaseFunc(_readNodeName(currentNode));
+    		while (l--) {
+    			const attr = attributes[l];
+    			if (!attr) continue;
+    			const name = attr.name, namespaceURI = attr.namespaceURI, attrValue = attr.value;
+    			const lcName = transformCaseFunc(name);
+    			const initValue = attrValue;
+    			let value = name === "value" ? initValue : stringTrim(initValue);
+    			let recreatedNamedProp = false;
+    			hookEvent.attrName = lcName;
+    			hookEvent.attrValue = value;
+    			hookEvent.keepAttr = true;
+    			hookEvent.forceKeepAttr = void 0;
+    			_executeHooks(hooks.uponSanitizeAttribute, currentNode, hookEvent);
+    			value = hookEvent.attrValue;
+    			if (SANITIZE_NAMED_PROPS && (lcName === "id" || lcName === "name") && stringIndexOf(value, SANITIZE_NAMED_PROPS_PREFIX) !== 0) {
+    				_removeAttribute(name, currentNode, attr);
+    				value = SANITIZE_NAMED_PROPS_PREFIX + value;
+    				recreatedNamedProp = true;
+    			}
+    			if (_isUnsafeAttributeValue(name, value)) {
+    				_removeAttribute(name, currentNode, attr);
+    				continue;
+    			}
+    			if (hookEvent.forceKeepAttr) continue;
+    			if (!hookEvent.keepAttr) {
+    				_removeAttribute(name, currentNode, attr);
+    				continue;
+    			}
+    			if (!ALLOW_SELF_CLOSE_IN_ATTR && regExpTest(SELF_CLOSING_TAG, value)) {
+    				_removeAttribute(name, currentNode, attr);
+    				continue;
+    			}
+    			if (SAFE_FOR_TEMPLATES) value = _stripTemplateExpressions(value);
+    			if (!_isValidAttribute(lcTag, lcName, value)) {
+    				_removeAttribute(name, currentNode, attr);
+    				continue;
+    			}
+    			value = _applyTrustedTypesToAttribute(lcTag, lcName, namespaceURI, value);
+    			if (value !== initValue) {
+    				if (_setAttributeValue(currentNode, name, namespaceURI, value) && recreatedNamedProp) arrayPop(DOMPurify.removed);
+    			}
+    		}
+    		_executeHooks(hooks.afterSanitizeAttributes, currentNode, null);
+    		_handleHookDetachedNode(currentNode, root);
+    	};
+    	/**
+    	* Sanitizes one node: the node itself, its attributes and, for a
+    	* template, its content.
+    	*
+    	* @param node the node to sanitize
+    	* @param root the current walk root
+    	*/
+    	const _sanitizeNode = function _sanitizeNode(node, root) {
+    		_sanitizeElements(node, root);
+    		_sanitizeAttributes(node, root);
+    		if (_isDocumentFragment(node.content)) _sanitizeShadowDOM2(node.content);
+    	};
+    	/**
+    	* _sanitizeShadowDOM
+    	*
+    	* @param fragment to iterate over recursively
+    	*/
+    	const _sanitizeShadowDOM2 = function _sanitizeShadowDOM(fragment) {
+    		let shadowNode = null;
+    		const shadowIterator = _createNodeIterator(fragment);
+    		_executeHooks(hooks.beforeSanitizeShadowDOM, fragment, null);
+    		while (shadowNode = shadowIterator.nextNode()) {
+    			_executeHooks(hooks.uponSanitizeShadowNode, shadowNode, null);
+    			_sanitizeNode(shadowNode, fragment);
+    			if (_readNodeType(shadowNode) === NODE_TYPE.element) {
+    				const innerSr = getShadowRoot(shadowNode);
+    				if (_isDocumentFragment(innerSr)) {
+    					_sanitizeAttachedShadowRoots(innerSr);
+    					_sanitizeShadowDOM2(innerSr);
+    				}
+    			}
+    		}
+    		if (SAFE_FOR_TEMPLATES) _scrubOwnCharacterData(fragment);
+    		_executeHooks(hooks.afterSanitizeShadowDOM, fragment, null);
+    	};
+    	/**
+    	* Sanitizes every attached shadow root under `root`, since the node
+    	* iterator does not enter shadow trees. Needed for IN_PLACE input and for
+    	* DOM input whose clonable shadow roots were copied by importNode().
+    	*
+    	* @param root the subtree root to walk for attached shadow roots
+    	*/
+    	const _sanitizeAttachedShadowRoots = function _sanitizeAttachedShadowRoots(root) {
+    		const stack = [{
+    			node: root,
+    			shadow: null
+    		}];
+    		while (stack.length > 0) {
+    			const item = stack.pop();
+    			if (item.shadow) {
+    				_sanitizeShadowDOM2(item.shadow);
+    				continue;
+    			}
+    			const node = item.node;
+    			const isElement = _readNodeType(node) === NODE_TYPE.element;
+    			const childNodes = getChildNodes(node);
+    			if (childNodes) for (let i = childNodes.length - 1; i >= 0; --i) stack.push({
+    				node: childNodes[i],
+    				shadow: null
+    			});
+    			if (isElement) {
+    				const rootName = getNodeName ? getNodeName(node) : null;
+    				if (typeof rootName === "string" && transformCaseFunc(rootName) === "template") {
+    					const content = node.content;
+    					if (_isDocumentFragment(content)) stack.push({
+    						node: content,
+    						shadow: null
+    					});
+    				}
+    			}
+    			if (isElement) {
+    				const sr = getShadowRoot(node);
+    				if (_isDocumentFragment(sr)) stack.push({
+    					node: null,
+    					shadow: sr
+    				}, {
+    					node: sr,
+    					shadow: null
+    				});
+    			}
+    		}
+    	};
+    	const _sanitize = function _sanitize(dirty) {
+    		let cfg = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {};
+    		let body = null;
+    		let importedNode = null;
+    		let currentNode = null;
+    		let returnNode = null;
+    		IS_EMPTY_INPUT = !dirty;
+    		if (IS_EMPTY_INPUT) dirty = "<!-->";
+    		if (typeof dirty !== "string" && !_isNode(dirty)) {
+    			dirty = stringifyValue(dirty);
+    			if (typeof dirty !== "string") throw typeErrorCreate("dirty is not a string, aborting");
+    		}
+    		if (!DOMPurify.isSupported) return dirty;
+    		if (SET_CONFIG) {
+    			ALLOWED_TAGS = SET_CONFIG_ALLOWED_TAGS;
+    			ALLOWED_ATTR = SET_CONFIG_ALLOWED_ATTR;
+    		} else _parseConfig(cfg);
+    		ACTIVE_CONFIG = CONFIG;
+    		DOMPurify.removed = [];
+    		const inPlace = IN_PLACE && typeof dirty !== "string" && _isNode(dirty);
+    		let inPlaceNodes = [];
+    		const outerVisited = IN_PLACE_VISITED;
+    		const outerReturns = IN_PLACE_RETURNS;
+    		if (inPlace) {
+    			_neutralizePatchLinkage(dirty);
+    			inPlaceNodes = _collectLiveNodes(dirty);
+    			const nn = _readNodeName(dirty);
+    			if (typeof nn === "string") {
+    				const tagName = transformCaseFunc(nn);
+    				if (!ALLOWED_TAGS[tagName] || FORBID_TAGS[tagName]) {
+    					_failClosed(dirty, inPlaceNodes);
+    					throw typeErrorCreate("root node is forbidden and cannot be sanitized in-place");
+    				}
+    			}
+    			if (_isClobbered(dirty)) {
+    				_failClosed(dirty, inPlaceNodes);
+    				throw typeErrorCreate("root node is clobbered and cannot be sanitized in-place");
+    			}
+    			IN_PLACE_VISITED = setCreate();
+    			IN_PLACE_RETURNS = mapCreate();
+    		} else if (_isNode(dirty)) {
+    			body = _initDocument("<!---->");
+    			importedNode = body.ownerDocument.importNode(dirty, true);
+    			if (importedNode.nodeType === NODE_TYPE.element && importedNode.nodeName === "BODY") body = importedNode;
+    			else if (importedNode.nodeName === "HTML") body = importedNode;
+    			else body.appendChild(importedNode);
+    			_sanitizeAttachedShadowRoots(body);
+    		} else {
+    			if (!RETURN_DOM && !SAFE_FOR_TEMPLATES && !WHOLE_DOCUMENT && dirty.indexOf("<") === -1) return _signOutput(dirty);
+    			body = _initDocument(dirty);
+    			if (!body) return RETURN_DOM ? null : RETURN_TRUSTED_TYPE ? emptyHTML : "";
+    		}
+    		if (body && FORCE_BODY) _forceRemove(body.firstChild);
+    		const walkRoot = inPlace ? dirty : body;
+    		try {
+    			if (inPlace) _sanitizeAttachedShadowRoots(dirty);
+    			const nodeIterator = _createNodeIterator(walkRoot);
+    			while (currentNode = nodeIterator.nextNode()) _sanitizeNode(currentNode, walkRoot);
+    			if (inPlace) _sanitizeUnvisitedNodes(dirty, inPlaceNodes);
+    		} catch (error) {
+    			if (inPlace) _failClosed(dirty, inPlaceNodes);
+    			throw error;
+    		} finally {
+    			IN_PLACE_VISITED = outerVisited;
+    			IN_PLACE_RETURNS = outerReturns;
+    		}
+    		if (inPlace) {
+    			if (_neutralizeDiscarded(dirty, inPlaceNodes)) throw typeErrorCreate("a node selected for removal could not be safely returned; refusing to sanitize in place");
+    			if (SAFE_FOR_TEMPLATES) _scrubTemplateExpressions2(dirty);
+    			return dirty;
+    		}
+    		if (RETURN_DOM) {
+    			if (SAFE_FOR_TEMPLATES) _scrubTemplateExpressions2(body);
+    			if (RETURN_DOM_FRAGMENT) {
+    				returnNode = createDocumentFragment.call(body.ownerDocument);
+    				while (body.firstChild) returnNode.appendChild(body.firstChild);
+    			} else returnNode = body;
+    			if (ALLOWED_ATTR.shadowroot || ALLOWED_ATTR.shadowrootmode) returnNode = importNode.call(originalDocument, returnNode, true);
+    			return returnNode;
+    		}
+    		if (SAFE_FOR_TEMPLATES) _scrubOwnCharacterData(body);
+    		let serializedHTML = WHOLE_DOCUMENT ? body.outerHTML : body.innerHTML;
+    		if (WHOLE_DOCUMENT && ALLOWED_TAGS["!doctype"] && body.ownerDocument && body.ownerDocument.doctype && body.ownerDocument.doctype.name && regExpTest(DOCTYPE_NAME, body.ownerDocument.doctype.name)) serializedHTML = "<!DOCTYPE " + body.ownerDocument.doctype.name + ">\n" + serializedHTML;
+    		return _signOutput(serializedHTML);
+    	};
+    	DOMPurify.sanitize = function(dirty) {
+    		let cfg = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {};
+    		const outerConfig = ACTIVE_CONFIG;
+    		const outerTags = ALLOWED_TAGS;
+    		const outerAttr = ALLOWED_ATTR;
+    		const outerRemoved = DOMPurify.removed;
+    		ACTIVE_CONFIG = null;
+    		try {
+    			return _sanitize(dirty, cfg);
+    		} finally {
+    			ACTIVE_CONFIG = outerConfig;
+    			if (outerConfig) {
+    				if (!SET_CONFIG) _parseConfig(outerConfig);
+    				ALLOWED_TAGS = outerTags;
+    				ALLOWED_ATTR = outerAttr;
+    				DOMPurify.removed = outerRemoved;
+    			}
+    		}
+    	};
+    	DOMPurify.setConfig = function() {
+    		let cfg = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : {};
+    		_parseConfig(cfg);
+    		SET_CONFIG = true;
+    		SET_CONFIG_ALLOWED_TAGS = ALLOWED_TAGS;
+    		SET_CONFIG_ALLOWED_ATTR = ALLOWED_ATTR;
+    	};
+    	DOMPurify.clearConfig = function() {
+    		CONFIG = null;
+    		SET_CONFIG = false;
+    		SET_CONFIG_ALLOWED_TAGS = null;
+    		SET_CONFIG_ALLOWED_ATTR = null;
+    		trustedTypesPolicy = defaultTrustedTypesPolicy;
+    		emptyHTML = "";
+    	};
+    	DOMPurify.isValidAttribute = function(tag, attr, value) {
+    		if (!CONFIG) _parseConfig({});
+    		const lcTag = transformCaseFunc(tag);
+    		const lcName = transformCaseFunc(attr);
+    		if (typeof value === "string" && (_isUnsafeAttributeValue(attr, value) || !ALLOW_SELF_CLOSE_IN_ATTR && regExpTest(SELF_CLOSING_TAG, value))) return false;
+    		return _isValidAttribute(lcTag, lcName, value);
+    	};
+    	DOMPurify.addHook = function(entryPoint, hookFunction) {
+    		if (typeof hookFunction !== "function") return;
+    		if (!objectHasOwnProperty(hooks, entryPoint)) return;
+    		arrayPush(hooks[entryPoint], hookFunction);
+    	};
+    	DOMPurify.removeHook = function(entryPoint, hookFunction) {
+    		if (!objectHasOwnProperty(hooks, entryPoint)) return;
+    		if (hookFunction !== void 0) {
+    			const index = arrayLastIndexOf(hooks[entryPoint], hookFunction);
+    			return index === -1 ? void 0 : arraySplice(hooks[entryPoint], index, 1)[0];
+    		}
+    		return arrayPop(hooks[entryPoint]);
+    	};
+    	DOMPurify.removeHooks = function(entryPoint) {
+    		if (!objectHasOwnProperty(hooks, entryPoint)) return;
+    		hooks[entryPoint] = [];
+    	};
+    	DOMPurify.removeAllHooks = function() {
+    		hooks = _createHooksMap();
+    	};
+    	return DOMPurify;
     }
-    var purify = createDOMPurify();
+    var purify_default = createDOMPurify();
 
     /**
      * This class handles parsing, modification and serialization of URI/URL strings.
      * @class tinymce.util.URI
      */
-    const each$4 = Tools.each, trim = Tools.trim;
+    const each$5 = Tools.each, trim = Tools.trim;
     const queryParts = [
         'source', 'protocol', 'authority', 'userInfo', 'user', 'password', 'host',
         'port', 'relative', 'path', 'directory', 'file', 'query', 'anchor'
@@ -20174,7 +21508,7 @@
             // Might throw malformed URI sequence
             return decodeURIComponent(encodedUri);
         }
-        catch (_a) {
+        catch {
             // Fallback to non UTF-8 decoder
             return unescape(encodedUri);
         }
@@ -20233,11 +21567,10 @@
             }
         }
         static getDocumentBaseUrl(loc) {
-            var _a;
             let baseUrl;
             // Pass applewebdata:// and other non web protocols though
             if (loc.protocol.indexOf('http') !== 0 && loc.protocol !== 'file:') {
-                baseUrl = (_a = loc.href) !== null && _a !== void 0 ? _a : '';
+                baseUrl = loc.href ?? '';
             }
             else {
                 baseUrl = loc.protocol + '//' + loc.host + loc.pathname;
@@ -20250,6 +21583,21 @@
             }
             return baseUrl;
         }
+        source;
+        protocol;
+        authority;
+        userInfo;
+        user;
+        password;
+        host;
+        port;
+        relative;
+        path = '';
+        directory = '';
+        file;
+        query;
+        anchor;
+        settings;
         /**
          * Constructs a new URI instance.
          *
@@ -20259,8 +21607,6 @@
          * @param {Object} settings Optional settings object.
          */
         constructor(url, settings = {}) {
-            this.path = '';
-            this.directory = '';
             url = trim(url);
             this.settings = settings;
             const baseUri = settings.base_uri;
@@ -20279,7 +21625,7 @@
             // Relative path http:// or protocol relative //path
             if (!/^[\w\-]*:?\/\//.test(url)) {
                 const baseUrl = baseUri ? baseUri.path : new URI(document.location.href).directory;
-                if ((baseUri === null || baseUri === void 0 ? void 0 : baseUri.protocol) === '') {
+                if (baseUri?.protocol === '') {
                     url = '//mce_host' + self.toAbsPath(baseUrl, url);
                 }
                 else {
@@ -20293,7 +21639,7 @@
             url = url.replace(/@@/g, '(mce_at)'); // Zope 3 workaround, they use @@something
             const urlMatch = /^(?:(?![^:@]+:[^:@\/]*@)([^:\/?#.]+):)?(?:\/\/)?((?:(([^:@\/]*):?([^:@\/]*))?@)?(\[[a-zA-Z0-9:.%]+\]|[^:\/?#]*)(?::(\d*))?)(((\/(?:[^?#](?![^?#\/]*\.[^?#\/.]+(?:[?#]|$)))*\/?)?([^?#\/]*))(?:\?([^#]*))?(?:#(.*))?)/.exec(url);
             if (urlMatch) {
-                each$4(queryParts, (v, i) => {
+                each$5(queryParts, (v, i) => {
                     let part = urlMatch[i];
                     // Zope 3 workaround, they use @@something
                     if (part) {
@@ -20473,7 +21819,7 @@
             const normalizedPath = path.split('/');
             // Remove empty chunks
             const baseParts = [];
-            each$4(normalizedBase, (k) => {
+            each$5(normalizedBase, (k) => {
                 if (k) {
                     baseParts.push(k);
                 }
@@ -20564,14 +21910,18 @@
     const internalElementAttr = 'data-mce-type';
     let uid = 0;
     const processNode = (node, settings, schema, scope, evt) => {
-        var _a, _b, _c, _d;
         const validate = settings.validate;
         const specialElements = schema.getSpecialElements();
-        // Pad conditional comments if they aren't allowed
-        if (node.nodeType === COMMENT && !settings.allow_conditional_comments && /^\[if/i.test((_a = node.nodeValue) !== null && _a !== void 0 ? _a : '')) {
-            node.nodeValue = ' ' + node.nodeValue;
+        if (node.nodeType === COMMENT) {
+            // Pad conditional comments if they aren't allowed
+            if (!settings.allow_conditional_comments && /^\[if/i.test(node.nodeValue ?? '')) {
+                node.nodeValue = ' ' + node.nodeValue;
+            }
+            if (settings.sanitize && settings.allow_html_in_comments && isString(node.nodeValue)) {
+                node.nodeValue = encodeData(node.nodeValue);
+            }
         }
-        const lcTagName = (_b = evt === null || evt === void 0 ? void 0 : evt.tagName) !== null && _b !== void 0 ? _b : node.nodeName.toLowerCase();
+        const lcTagName = evt?.tagName ?? node.nodeName.toLowerCase();
         if (scope !== 'html' && schema.isValid(scope)) {
             if (isNonNullable(evt)) {
                 evt.allowedTags[lcTagName] = true;
@@ -20584,10 +21934,23 @@
         }
         // Construct the sugar element wrapper
         const element = SugarElement.fromDom(node);
+        if (settings.sanitize) {
+            // TINY-9655: Preserve the content of script and style tags if they are valid elements in the schema
+            // TINYMCE-14574: noscript included to prevent regression from DomPurify update
+            const shouldKeepContent = (isScript(element) && schema.isValid('script')) || (isStyle(element) && schema.isValid('style')) || (isNoscript(element) && schema.isValid('noscript'));
+            if (shouldKeepContent) {
+                Optional.from(get$3(element)).each((content) => set$5(element, 'data-mce-tmp', content));
+            }
+            // TINY-9655: Clear innerHTML of script and iframe tags to prevent DOMPurify from removing them entirely
+            const shouldClearContent = isIframe(element) && schema.isValid('iframe');
+            if (shouldKeepContent || shouldClearContent) {
+                empty(element);
+            }
+        }
         // Determine if we're dealing with an internal attribute
         const isInternalElement = has$1(element, internalElementAttr);
         // Cleanup bogus elements
-        const bogus = get$9(element, 'data-mce-bogus');
+        const bogus = get$a(element, 'data-mce-bogus');
         if (!isInternalElement && isString(bogus)) {
             if (bogus === 'all') {
                 remove$8(element);
@@ -20617,12 +21980,12 @@
         // Validate the element using the attribute rules
         if (validate && rule && !isInternalElement) {
             // Fix the attributes for the element, unwrapping it if we have to
-            each$e((_c = rule.attributesForced) !== null && _c !== void 0 ? _c : [], (attr) => {
-                set$4(element, attr.name, attr.value === '{$uid}' ? `mce_${uid++}` : attr.value);
+            each$e(rule.attributesForced ?? [], (attr) => {
+                set$5(element, attr.name, attr.value === '{$uid}' ? `mce_${uid++}` : attr.value);
             });
-            each$e((_d = rule.attributesDefault) !== null && _d !== void 0 ? _d : [], (attr) => {
+            each$e(rule.attributesDefault ?? [], (attr) => {
                 if (!has$1(element, attr.name)) {
-                    set$4(element, attr.name, attr.value === '{$uid}' ? `mce_${uid++}` : attr.value);
+                    set$5(element, attr.name, attr.value === '{$uid}' ? `mce_${uid++}` : attr.value);
                 }
             });
             // If none of the required attributes were found then remove
@@ -20647,7 +22010,7 @@
         evt.keepAttr = shouldKeepAttribute(settings, schema, scope, tagName, attrName, attrValue);
         if (evt.keepAttr) {
             evt.allowedAttributes[attrName] = true;
-            if (isBooleanAttribute(attrName, schema)) {
+            if (isBooleanAttributeOfNonCustomElement(attrName, schema, ele.nodeName)) {
                 evt.attrValue = attrName;
             }
             // We need to tell DOMPurify to forcibly keep the attribute if it's an SVG data URI and svg data URIs are allowed
@@ -20669,7 +22032,7 @@
             (!settings.validate || schema.isValid(tagName, attrName) || startsWith(attrName, 'data-') || startsWith(attrName, 'aria-'));
     };
     const isRequiredAttributeOfInternalElement = (ele, attrName) => ele.hasAttribute(internalElementAttr) && (attrName === 'id' || attrName === 'class' || attrName === 'style');
-    const isBooleanAttribute = (attrName, schema) => attrName in schema.getBoolAttrs();
+    const isBooleanAttributeOfNonCustomElement = (attrName, schema, nodeName) => attrName in schema.getBoolAttrs() && !has$2(schema.getCustomElements(), nodeName.toLowerCase());
     const filterAttributes = (ele, settings, schema, scope) => {
         const { attributes } = ele;
         for (let i = attributes.length - 1; i >= 0; i--) {
@@ -20679,35 +22042,45 @@
             if (!shouldKeepAttribute(settings, schema, scope, ele.tagName.toLowerCase(), attrName, attrValue) && !isRequiredAttributeOfInternalElement(ele, attrName)) {
                 ele.removeAttribute(attrName);
             }
-            else if (isBooleanAttribute(attrName, schema)) {
+            else if (isBooleanAttributeOfNonCustomElement(attrName, schema, ele.nodeName)) {
                 ele.setAttribute(attrName, attrName);
             }
         }
     };
+    const restoreValidContent = (node) => {
+        // Construct the sugar element wrapper
+        const element = SugarElement.fromDom(node);
+        if (isScript(element) || isStyle(element) || isNoscript(element)) {
+            getOpt(element, 'data-mce-tmp').each((content) => {
+                set(element, content);
+                remove$9(element, 'data-mce-tmp');
+            });
+        }
+    };
     const setupPurify = (settings, schema, namespaceTracker) => {
-        const purify$1 = purify();
+        const purify = purify_default();
         // We use this to add new tags to the allow-list as we parse, if we notice that a tag has been banned but it's still in the schema
-        purify$1.addHook('uponSanitizeElement', (ele, evt) => {
+        purify.addHook('uponSanitizeElement', (ele, evt) => {
             processNode(ele, settings, schema, namespaceTracker.track(ele), evt);
         });
+        purify.addHook('afterSanitizeElements', (ele) => {
+            restoreValidContent(ele);
+        });
         // Let's do the same thing for attributes
-        purify$1.addHook('uponSanitizeAttribute', (ele, evt) => {
+        purify.addHook('uponSanitizeAttribute', (ele, evt) => {
             processAttr(ele, settings, schema, namespaceTracker.current(), evt);
         });
-        return purify$1;
+        return purify;
     };
     const getPurifyConfig = (settings, mimeType) => {
-        // Current dompurify types only cover up to 3.0.5 which does not include this new setting
         const basePurifyConfig = {
             IN_PLACE: true,
             ALLOW_UNKNOWN_PROTOCOLS: true,
             // Deliberately ban all tags and attributes by default, and then un-ban them on demand in hooks
             // #comment and #cdata-section are always allowed as they aren't controlled via the schema
             // body is also allowed due to the DOMPurify checking the root node before sanitizing
-            ALLOWED_TAGS: ['#comment', '#cdata-section', 'body'],
-            ALLOWED_ATTR: [],
-            // TINY-11332: New settings for dompurify 3.1.7
-            SAFE_FOR_XML: false
+            ALLOWED_TAGS: ['#comment', '#cdata-section', 'body', 'html'],
+            ALLOWED_ATTR: []
         };
         const config = { ...basePurifyConfig };
         // Set the relevant parser mimetype
@@ -20723,18 +22096,17 @@
         return config;
     };
     const sanitizeSvgElement = (ele) => {
-        // xlink:href used to be the way to do links in SVG 1.x https://developer.mozilla.org/en-US/docs/Web/SVG/Attribute/xlink:href
-        const xlinkAttrs = ['type', 'href', 'role', 'arcrole', 'title', 'show', 'actuate', 'label', 'from', 'to'].map((name) => `xlink:${name}`);
+        // USE_PROFILES replaces ALLOWED_TAGS and ALLOWED_ATTR, and DOMPurify warns if either is also passed.
+        // The svg profile keeps xlink:href and xlink:title; other xlink attributes are removed.
         const config = {
             IN_PLACE: true,
             USE_PROFILES: {
                 html: true,
                 svg: true,
                 svgFilters: true
-            },
-            ALLOWED_ATTR: xlinkAttrs
+            }
         };
-        purify().sanitize(ele, config);
+        purify_default().sanitize(ele, config);
     };
     const sanitizeMathmlElement = (node, settings) => {
         const config = {
@@ -20743,7 +22115,7 @@
                 mathMl: true
             },
         };
-        const purify$1 = purify();
+        const purify = purify_default();
         const allowedEncodings = settings.allow_mathml_annotation_encodings;
         const hasAllowedEncodings = isArray$1(allowedEncodings) && allowedEncodings.length > 0;
         const hasValidEncoding = (el) => {
@@ -20755,7 +22127,7 @@
                 return Optional.some(true);
             }
             else if (lcTagName === 'annotation') {
-                return Optional.some(isElement$6(node) && hasValidEncoding(node));
+                return Optional.some(isElement$7(node) && hasValidEncoding(node));
             }
             else if (isArray$1(settings.extended_mathml_elements)) {
                 if (settings.extended_mathml_elements.includes(lcTagName)) {
@@ -20769,22 +22141,21 @@
                 return Optional.none();
             }
         };
-        purify$1.addHook('uponSanitizeElement', (node, evt) => {
-            var _a;
+        purify.addHook('uponSanitizeElement', (node, evt) => {
             // We know the node is an element as we have
             // passed an element to the purify.sanitize function below
-            const lcTagName = (_a = evt.tagName) !== null && _a !== void 0 ? _a : node.nodeName.toLowerCase();
+            const lcTagName = evt.tagName ?? node.nodeName.toLowerCase();
             const keepElementOpt = isValidElementOpt(node, lcTagName);
             keepElementOpt.each((keepElement) => {
                 evt.allowedTags[lcTagName] = keepElement;
                 if (!keepElement && settings.sanitize) {
-                    if (isElement$6(node)) {
+                    if (isElement$7(node)) {
                         node.remove();
                     }
                 }
             });
         });
-        purify$1.addHook('uponSanitizeAttribute', (_node, event) => {
+        purify.addHook('uponSanitizeAttribute', (_node, event) => {
             if (isArray$1(settings.extended_mathml_attributes)) {
                 const keepAttribute = settings.extended_mathml_attributes.includes(event.attrName);
                 if (keepAttribute) {
@@ -20792,7 +22163,7 @@
                 }
             }
         });
-        purify$1.sanitize(node, config);
+        purify.sanitize(node, config);
     };
     const mkSanitizeNamespaceElement = (settings) => (ele) => {
         const namespaceType = toScopeType(ele);
@@ -20828,7 +22199,7 @@
                 while ((node = nodeIterator.nextNode())) {
                     const currentScope = namespaceTracker.track(node);
                     processNode(node, settings, schema, currentScope);
-                    if (isElement$6(node)) {
+                    if (isElement$7(node)) {
                         filterAttributes(node, settings, schema, currentScope);
                     }
                 }
@@ -20855,8 +22226,9 @@
      * @class tinymce.html.DomParser
      * @version 3.4
      */
+    const extraBlockLikeElements = ['script', 'style', 'template', 'param', 'meta', 'title', 'link'];
     const makeMap = Tools.makeMap, extend$1 = Tools.extend;
-    const transferChildren = (parent, nativeParent, specialElements, nsSanitizer) => {
+    const transferChildren = (parent, nativeParent, specialElements, nsSanitizer, decodeComments) => {
         const parentName = parent.name;
         // Exclude the special elements where the content is RCDATA as their content needs to be parsed instead of being left as plain text
         // See: https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
@@ -20865,7 +22237,7 @@
         for (let ni = 0, nl = childNodes.length; ni < nl; ni++) {
             const nativeChild = childNodes[ni];
             const child = new AstNode(nativeChild.nodeName.toLowerCase(), nativeChild.nodeType);
-            if (isElement$6(nativeChild)) {
+            if (isElement$7(nativeChild)) {
                 const attributes = nativeChild.attributes;
                 for (let ai = 0, al = attributes.length; ai < al; ai++) {
                     const attr = attributes[ai];
@@ -20882,11 +22254,20 @@
                     child.raw = true;
                 }
             }
-            else if (isComment(nativeChild) || isCData(nativeChild) || isPi(nativeChild)) {
+            else if (isComment(nativeChild)) {
+                child.value = decodeComments ? decodeData$1(nativeChild.data) : nativeChild.data;
+            }
+            else if (isCData(nativeChild) || isPi(nativeChild)) {
                 child.value = nativeChild.data;
             }
-            if (!isNonHtmlElementRootName(child.name)) {
-                transferChildren(child, nativeChild, specialElements, nsSanitizer);
+            if (isTemplate(nativeChild)) {
+                const content = AstNode.create('#text');
+                content.value = nativeChild.innerHTML;
+                content.raw = true;
+                child.append(content);
+            }
+            else if (!isNonHtmlElementRootName(child.name)) {
+                transferChildren(child, nativeChild, specialElements, nsSanitizer, decodeComments);
             }
             parent.append(child);
         }
@@ -20918,7 +22299,7 @@
         const validate = settings.validate;
         const nonEmptyElements = schema.getNonEmptyElements();
         const whitespaceElements = schema.getWhitespaceElements();
-        const blockElements = extend$1(makeMap('script,style,head,html,body,title,meta,param'), schema.getBlockElements());
+        const blockElements = extend$1(makeMap(extraBlockLikeElements), schema.getBlockElements());
         const textRootBlockElements = getTextRootBlockElements(schema);
         const allWhiteSpaceRegExp = /[ \t\r\n]+/g;
         const startWhiteSpaceRegExp = /^[ \t\r\n]+/;
@@ -20939,7 +22320,7 @@
             let tempNode = node;
             while (isNonNullable(tempNode)) {
                 if (tempNode.name in textRootBlockElements) {
-                    return isEmpty(schema, nonEmptyElements, whitespaceElements, tempNode);
+                    return isEmpty$2(schema, nonEmptyElements, whitespaceElements, tempNode);
                 }
                 else {
                     tempNode = tempNode.parent;
@@ -20958,11 +22339,10 @@
             return isBlock(node.parent) && (node.parent !== root || args.isRootContent === true);
         };
         const preprocess = (node) => {
-            var _a;
             if (node.type === 3) {
                 // Remove leading whitespace here, so that all whitespace in nodes to the left of us has already been fixed
                 if (!hasWhitespaceParent(node)) {
-                    let text = (_a = node.value) !== null && _a !== void 0 ? _a : '';
+                    let text = node.value ?? '';
                     text = text.replace(allWhiteSpaceRegExp, ' ');
                     if (isLineBreakNode(node.prev, isBlock) || isAtEdgeOfBlock(node, true)) {
                         text = text.replace(startWhiteSpaceRegExp, '');
@@ -20980,12 +22360,11 @@
             }
         };
         const postprocess = (node) => {
-            var _a;
             if (node.type === 1) {
                 // Check for empty nodes here, because children will have been processed and (if necessary) emptied / removed already
                 const elementRule = schema.getElementRule(node.name);
                 if (validate && elementRule) {
-                    const isNodeEmpty = isEmpty(schema, nonEmptyElements, whitespaceElements, node);
+                    const isNodeEmpty = isEmpty$2(schema, nonEmptyElements, whitespaceElements, node);
                     if (elementRule.paddInEmptyBlock && isNodeEmpty && isTextRootBlockEmpty(node)) {
                         paddEmptyNode(settings, args, isBlock, node);
                     }
@@ -21005,7 +22384,7 @@
             else if (node.type === 3) {
                 // Removing trailing whitespace here, so that all whitespace in nodes to the right of us has already been fixed
                 if (!hasWhitespaceParent(node)) {
-                    let text = (_a = node.value) !== null && _a !== void 0 ? _a : '';
+                    let text = node.value ?? '';
                     if (node.next && isBlock(node.next) || isAtEdgeOfBlock(node, false)) {
                         text = text.replace(endWhiteSpaceRegExp, '');
                     }
@@ -21021,8 +22400,7 @@
         return [preprocess, postprocess];
     };
     const getRootBlockName = (settings, args) => {
-        var _a;
-        const name = (_a = args.forced_root_block) !== null && _a !== void 0 ? _a : settings.forced_root_block;
+        const name = args.forced_root_block ?? settings.forced_root_block;
         if (name === false) {
             return '';
         }
@@ -21033,6 +22411,7 @@
             return name;
         }
     };
+    const xhtmlAttribte = ' xmlns="http://www.w3.org/1999/xhtml"';
     const DomParser = (settings = {}, schema = Schema()) => {
         const nodeFilterRegistry = create$8();
         const attributeFilterRegistry = create$8();
@@ -21041,29 +22420,33 @@
             validate: true,
             root_name: 'body',
             sanitize: true,
+            allow_html_in_comments: false,
             ...settings
         };
         const parser = new DOMParser();
         const sanitizer = getSanitizer(defaultedSettings, schema);
-        const parseAndSanitizeWithContext = (html, rootName, format = 'html') => {
-            const mimeType = format === 'xhtml' ? 'application/xhtml+xml' : 'text/html';
+        const parseAndSanitizeWithContext = (html, rootName, format = 'html', useDocumentNotBody = false) => {
+            const isxhtml = format === 'xhtml';
+            const mimeType = isxhtml ? 'application/xhtml+xml' : 'text/html';
             // Determine the root element to wrap the HTML in when parsing. If we're dealing with a
             // special element then we need to wrap it so the internal content is handled appropriately.
             const isSpecialRoot = has$2(schema.getSpecialElements(), rootName.toLowerCase());
             const content = isSpecialRoot ? `<${rootName}>${html}</${rootName}>` : html;
             const makeWrap = () => {
-                if (format === 'xhtml') {
-                    // If parsing XHTML then the content must contain the xmlns declaration, see https://www.w3.org/TR/xhtml1/normative.html#strict
-                    return `<html xmlns="http://www.w3.org/1999/xhtml"><head></head><body>${content}</body></html>`;
-                }
-                else if (/^[\s]*<head/i.test(html) || /^[\s]*<html/i.test(html) || /^[\s]*<!DOCTYPE/i.test(html)) {
-                    return `<html>${content}</html>`;
+                if (/^[\s]*<head/i.test(html) || /^[\s]*<html/i.test(html) || /^[\s]*<!DOCTYPE/i.test(html)) {
+                    return `<html${isxhtml ? xhtmlAttribte : ''}>${content}</html>`;
                 }
                 else {
-                    return `<body>${content}</body>`;
+                    if (isxhtml) {
+                        return `<html${xhtmlAttribte}><head></head><body>${content}</body></html>`;
+                    }
+                    else {
+                        return `<body>${content}</body>`;
+                    }
                 }
             };
-            const body = parser.parseFromString(makeWrap(), mimeType).body;
+            const document = parser.parseFromString(makeWrap(), mimeType);
+            const body = useDocumentNotBody ? document.documentElement : document.body;
             sanitizer.sanitizeHtmlElement(body, mimeType);
             return isSpecialRoot ? body.firstChild : body;
         };
@@ -21138,22 +22521,21 @@
             return node.type === 3 || (isInlineElement && !isInternalElement);
         };
         const addRootBlocks = (rootNode, rootBlockName) => {
-            const blockElements = extend$1(makeMap('script,style,head,html,body,title,meta,param'), schema.getBlockElements());
+            const blockElements = extend$1(makeMap(extraBlockLikeElements), schema.getBlockElements());
             const startWhiteSpaceRegExp = /^[ \t\r\n]+/;
             const endWhiteSpaceRegExp = /[ \t\r\n]+$/;
             let node = rootNode.firstChild, rootBlockNode = null;
             // Removes whitespace at beginning and end of block so:
             // <p> x </p> -> <p>x</p>
             const trim = (rootBlock) => {
-                var _a, _b;
                 if (rootBlock) {
                     node = rootBlock.firstChild;
                     if (node && node.type === 3) {
-                        node.value = (_a = node.value) === null || _a === void 0 ? void 0 : _a.replace(startWhiteSpaceRegExp, '');
+                        node.value = node.value?.replace(startWhiteSpaceRegExp, '');
                     }
                     node = rootBlock.lastChild;
                     if (node && node.type === 3) {
-                        node.value = (_b = node.value) === null || _b === void 0 ? void 0 : _b.replace(endWhiteSpaceRegExp, '');
+                        node.value = node.value?.replace(endWhiteSpaceRegExp, '');
                     }
                 }
             };
@@ -21194,15 +22576,15 @@
          * const rootNode = tinymce.html.DomParser({...}).parse('<b>text</b>');
          */
         const parse = (html, args = {}) => {
-            var _a;
             const validate = defaultedSettings.validate;
-            const rootName = (_a = args.context) !== null && _a !== void 0 ? _a : defaultedSettings.root_name;
+            const preferFullDocument = (args.context ?? defaultedSettings.root_name) === '#document';
+            const rootName = args.context ?? (preferFullDocument ? 'html' : defaultedSettings.root_name);
             // Parse and sanitize the content
-            const element = parseAndSanitizeWithContext(html, rootName, args.format);
+            const element = parseAndSanitizeWithContext(html, rootName, args.format, preferFullDocument);
             updateChildren(schema, element);
             // Create the AST representation
             const rootNode = new AstNode(rootName, 11);
-            transferChildren(rootNode, element, schema.getSpecialElements(), sanitizer.sanitizeNamespaceElement);
+            transferChildren(rootNode, element, schema.getSpecialElements(), sanitizer.sanitizeNamespaceElement, defaultedSettings.sanitize && defaultedSettings.allow_html_in_comments);
             // This next line is needed to fix a memory leak in chrome and firefox.
             // For more information see TINY-9186
             element.innerHTML = '';
@@ -21213,7 +22595,7 @@
             const invalidFinder = validate ? (node) => findInvalidChildren(node, invalidChildren) : noop;
             // Set up attribute and node matching
             const matches = { nodes: {}, attributes: {} };
-            const matchFinder = (node) => matchNode$1(getNodeFilters(), getAttributeFilters(), node, matches);
+            const matchFinder = (node) => matchNode(getNodeFilters(), getAttributeFilters(), node, matches);
             // Walk the dom, apply all of the above things
             walkTree(rootNode, [whitespacePre, matchFinder], [whitespacePost, invalidFinder]);
             // Because we collected invalid children while walking backwards, we need to reverse the list before operating on them
@@ -21221,9 +22603,7 @@
             // Fix invalid children or report invalid children in a contextual parsing
             if (validate && invalidChildren.length > 0) {
                 if (args.context) {
-                    const { pass: topLevelChildren, fail: otherChildren } = partition$2(invalidChildren, (child) => child.parent === rootNode);
-                    cleanInvalidNodes(otherChildren, schema, rootNode, matchFinder);
-                    args.invalid = topLevelChildren.length > 0;
+                    args.invalid = true;
                 }
                 else {
                     cleanInvalidNodes(invalidChildren, schema, rootNode, matchFinder);
@@ -21254,6 +22634,8 @@
         register$5(exports, defaultedSettings, schema);
         return exports;
     };
+
+    const isTreeNode = (content) => content instanceof AstNode;
 
     const serializeContent = (content) => isTreeNode(content) ? HtmlSerializer({ validate: false }).serialize(content) : content;
     const withSerializedContent = (content, fireEvent, parserSettings) => {
@@ -21323,6 +22705,1227 @@
     const postProcessSetContent = (editor, content, args) => {
         if (!args.no_events) {
             fireSetContent(editor, { ...args, content });
+        }
+    };
+
+    const removedOptions = ('autoresize_on_init,content_editable_state,padd_empty_with_br,block_elements,' +
+        'boolean_attributes,editor_deselector,editor_selector,elements,file_browser_callback_types,filepicker_validator_handler,' +
+        'force_hex_style_colors,force_p_newlines,gecko_spellcheck,images_dataimg_filter,media_scripts,mode,move_caret_before_on_enter_elements,' +
+        'non_empty_elements,self_closing_elements,short_ended_elements,special,spellchecker_select_languages,spellchecker_whitelist,' +
+        'tab_focus,tabfocus_elements,table_responsive_width,text_block_elements,text_inline_elements,toolbar_drawer,types,validate,whitespace_elements,' +
+        'paste_enable_default_filters,paste_filter_drop,paste_word_valid_elements,paste_retain_style_properties,paste_convert_word_fake_lists,' +
+        'template_cdate_classes,template_mdate_classes,template_selected_content_classes,template_preview_replace_values,template_replace_values,templates,template_cdate_format,template_mdate_format').split(',');
+    const deprecatedOptions = ['content_css_cors'];
+    const removedPlugins = 'bbcode,colorpicker,contextmenu,fullpage,legacyoutput,spellchecker,template,textcolor,rtc'.split(',');
+    const deprecatedPlugins = [
+        {
+            name: 'export',
+            replacedWith: 'Export to PDF'
+        },
+    ];
+    const getMatchingOptions = (options, searchingFor) => {
+        const settingNames = filter$5(searchingFor, (setting) => has$2(options, setting));
+        return sort(settingNames);
+    };
+    const getRemovedOptions = (options) => {
+        const settingNames = getMatchingOptions(options, removedOptions);
+        // Forced root block is a special case whereby only the empty/false value is deprecated
+        const forcedRootBlock = options.forced_root_block;
+        // Note: This cast is required for old configurations as forced root block used to allow a boolean
+        if (forcedRootBlock === false || forcedRootBlock === '') {
+            settingNames.push('forced_root_block (false only)');
+        }
+        return sort(settingNames);
+    };
+    const getDeprecatedOptions = (options) => getMatchingOptions(options, deprecatedOptions);
+    const getMatchingPlugins = (options, searchingFor) => {
+        const plugins = Tools.makeMap(options.plugins, ' ');
+        const hasPlugin = (plugin) => has$2(plugins, plugin);
+        const pluginNames = filter$5(searchingFor, hasPlugin);
+        return sort(pluginNames);
+    };
+    const getRemovedPlugins = (options) => getMatchingPlugins(options, removedPlugins);
+    const getDeprecatedPlugins = (options) => getMatchingPlugins(options, deprecatedPlugins.map((entry) => entry.name));
+    const logRemovedWarnings = (rawOptions, normalizedOptions) => {
+        // Note: Ensure we use the original user settings, not the final when logging
+        const removedOptions = getRemovedOptions(rawOptions);
+        const removedPlugins = getRemovedPlugins(normalizedOptions);
+        const hasRemovedPlugins = removedPlugins.length > 0;
+        const hasRemovedOptions = removedOptions.length > 0;
+        const isLegacyMobileTheme = normalizedOptions.theme === 'mobile';
+        if (hasRemovedPlugins || hasRemovedOptions || isLegacyMobileTheme) {
+            const listJoiner = '\n- ';
+            const themesMessage = isLegacyMobileTheme ? `\n\nThemes:${listJoiner}mobile` : '';
+            const pluginsMessage = hasRemovedPlugins ? `\n\nPlugins:${listJoiner}${removedPlugins.join(listJoiner)}` : '';
+            const optionsMessage = hasRemovedOptions ? `\n\nOptions:${listJoiner}${removedOptions.join(listJoiner)}` : '';
+            // eslint-disable-next-line no-console
+            console.warn('The following deprecated features are currently enabled and have been removed in TinyMCE 8.0. These features will no longer work and should be removed from the TinyMCE configuration. ' +
+                'See https://www.tiny.cloud/docs/tinymce/8/migration-from-7x/ for more information.' +
+                themesMessage +
+                pluginsMessage +
+                optionsMessage);
+        }
+    };
+    const getPluginDescription = (name) => find$2(deprecatedPlugins, (entry) => entry.name === name).fold(() => name, (entry) => {
+        if (entry.replacedWith) {
+            return `${name}, replaced by ${entry.replacedWith}`;
+        }
+        else {
+            return name;
+        }
+    });
+    const logDeprecatedWarnings = (rawOptions, normalizedOptions) => {
+        // Note: Ensure we use the original user settings, not the final when logging
+        const deprecatedOptions = getDeprecatedOptions(rawOptions);
+        const deprecatedPlugins = getDeprecatedPlugins(normalizedOptions);
+        const hasDeprecatedPlugins = deprecatedPlugins.length > 0;
+        const hasDeprecatedOptions = deprecatedOptions.length > 0;
+        if (hasDeprecatedPlugins || hasDeprecatedOptions) {
+            const listJoiner = '\n- ';
+            const pluginsMessage = hasDeprecatedPlugins ? `\n\nPlugins:${listJoiner}${deprecatedPlugins.map(getPluginDescription).join(listJoiner)}` : '';
+            const optionsMessage = hasDeprecatedOptions ? `\n\nOptions:${listJoiner}${deprecatedOptions.join(listJoiner)}` : '';
+            // eslint-disable-next-line no-console
+            console.warn('The following deprecated features are currently enabled but will be removed soon.' +
+                pluginsMessage +
+                optionsMessage);
+        }
+    };
+    const logWarnings = (rawOptions, normalizedOptions) => {
+        logRemovedWarnings(rawOptions, normalizedOptions);
+        logDeprecatedWarnings(rawOptions, normalizedOptions);
+    };
+    const deprecatedFeatures = {
+        fire: 'The "fire" event api has been deprecated and will be removed in TinyMCE 9. Use "dispatch" instead.',
+        selectionSetContent: 'The "editor.selection.setContent" method has been deprecated and will be removed in TinyMCE 9. Use "editor.insertContent" instead.'
+    };
+    const logFeatureDeprecationWarning = (feature) => {
+        // eslint-disable-next-line no-console
+        console.warn(deprecatedFeatures[feature], new Error().stack);
+    };
+
+    const removeEmpty = (text) => {
+        if (text.dom.length === 0) {
+            remove$8(text);
+            return Optional.none();
+        }
+        else {
+            return Optional.some(text);
+        }
+    };
+    const walkPastBookmark = (node, start) => node.filter((elm) => BookmarkManager.isBookmarkNode(elm.dom))
+        .bind(start ? nextSibling : prevSibling);
+    const merge = (outer, inner, rng, start, schema) => {
+        const outerElm = outer.dom;
+        const innerElm = inner.dom;
+        const oldLength = start ? outerElm.length : innerElm.length;
+        if (start) {
+            mergeTextNodes(outerElm, innerElm, schema, false, !start);
+            rng.setStart(innerElm, oldLength);
+        }
+        else {
+            mergeTextNodes(innerElm, outerElm, schema, false, !start);
+            rng.setEnd(innerElm, oldLength);
+        }
+    };
+    const normalizeTextIfRequired = (inner, start, schema) => {
+        parent(inner).each((root) => {
+            const text = inner.dom;
+            if (start && needsToBeNbspLeft(root, CaretPosition(text, 0), schema)) {
+                normalizeWhitespaceAfter(text, 0, schema);
+            }
+            else if (!start && needsToBeNbspRight(root, CaretPosition(text, text.length), schema)) {
+                normalizeWhitespaceBefore(text, text.length, schema);
+            }
+        });
+    };
+    const mergeAndNormalizeText = (outerNode, innerNode, rng, start, schema) => {
+        outerNode.bind((outer) => {
+            // Normalize the text outside the inserted content
+            const normalizer = start ? normalizeWhitespaceBefore : normalizeWhitespaceAfter;
+            normalizer(outer.dom, start ? outer.dom.length : 0, schema);
+            // Merge the inserted content with other text nodes
+            return innerNode.filter(isText$c).map((inner) => merge(outer, inner, rng, start, schema));
+        }).orThunk(() => {
+            // Note: Attempt to leave the inserted/inner content as is and only adjust if absolutely required
+            const innerTextNode = walkPastBookmark(innerNode, start).or(innerNode).filter(isText$c);
+            return innerTextNode.map((inner) => normalizeTextIfRequired(inner, start, schema));
+        });
+    };
+    const rngSetContent = (rng, fragment, schema) => {
+        const firstChild = Optional.from(fragment.firstChild).map(SugarElement.fromDom);
+        const lastChild = Optional.from(fragment.lastChild).map(SugarElement.fromDom);
+        rng.deleteContents();
+        rng.insertNode(fragment);
+        const prevText = firstChild.bind(prevSibling).filter(isText$c).bind(removeEmpty);
+        const nextText = lastChild.bind(nextSibling).filter(isText$c).bind(removeEmpty);
+        // Join and normalize text
+        mergeAndNormalizeText(prevText, firstChild, rng, true, schema);
+        mergeAndNormalizeText(nextText, lastChild, rng, false, schema);
+        rng.collapse(false);
+    };
+    const setupArgs$3 = (args, content) => ({
+        format: 'html',
+        ...args,
+        set: true,
+        selection: true,
+        content
+    });
+    const cleanContent = (editor, args) => {
+        if (args.format !== 'raw') {
+            // Find which context to parse the content in
+            const rng = editor.selection.getRng();
+            const contextBlock = editor.dom.getParent(rng.commonAncestorContainer, editor.dom.isBlock);
+            const contextArgs = contextBlock ? { context: contextBlock.nodeName.toLowerCase() } : {};
+            const node = editor.parser.parse(args.content, { forced_root_block: false, ...contextArgs, ...args });
+            return HtmlSerializer({ validate: false }, editor.schema).serialize(node);
+        }
+        else {
+            return args.content;
+        }
+    };
+    const setContentInternal$1 = (editor, content, args = {}) => {
+        const defaultedArgs = setupArgs$3(args, content);
+        preProcessSetContent(editor, defaultedArgs).each((updatedArgs) => {
+            // Sanitize the content
+            const cleanedContent = cleanContent(editor, updatedArgs);
+            const rng = editor.selection.getRng();
+            rngSetContent(rng, rng.createContextualFragment(cleanedContent), editor.schema);
+            editor.selection.setRng(rng);
+            scrollRangeIntoView(editor, rng);
+            postProcessSetContent(editor, cleanedContent, updatedArgs);
+        });
+    };
+    const setContentExternal = (editor, content, args = {}) => {
+        logFeatureDeprecationWarning('selectionSetContent');
+        setContentInternal$1(editor, content, args);
+    };
+
+    /**
+     * Handles inserts of lists into the editor instance.
+     *
+     * @class tinymce.InsertList
+     * @private
+     */
+    const hasOnlyOneChild$1 = (node) => {
+        return isNonNullable(node.firstChild) && node.firstChild === node.lastChild;
+    };
+    const isPaddingNode = (node) => {
+        return node.name === 'br' || node.value === nbsp;
+    };
+    const isPaddedEmptyBlock = (schema, node) => {
+        const blockElements = schema.getBlockElements();
+        return blockElements[node.name] && hasOnlyOneChild$1(node) && isPaddingNode(node.firstChild);
+    };
+    const isEmptyFragmentElement = (schema, node) => {
+        const nonEmptyElements = schema.getNonEmptyElements();
+        return isNonNullable(node) && (node.isEmpty(nonEmptyElements) || isPaddedEmptyBlock(schema, node));
+    };
+    const isListFragment = (schema, fragment) => {
+        let firstChild = fragment.firstChild;
+        let lastChild = fragment.lastChild;
+        // Skip meta since it's likely <meta><ul>..</ul>
+        if (firstChild && firstChild.name === 'meta') {
+            firstChild = firstChild.next;
+        }
+        // Skip mce_marker since it's likely <ul>..</ul><span id="mce_marker"></span>
+        if (lastChild && lastChild.attr('id') === 'mce_marker') {
+            lastChild = lastChild.prev;
+        }
+        // Skip last child if it's an empty block
+        if (isEmptyFragmentElement(schema, lastChild)) {
+            lastChild = lastChild?.prev;
+        }
+        if (!firstChild || firstChild !== lastChild) {
+            return false;
+        }
+        return firstChild.name === 'ul' || firstChild.name === 'ol';
+    };
+    const cleanupDomFragment = (domFragment) => {
+        const firstChild = domFragment.firstChild;
+        const lastChild = domFragment.lastChild;
+        // TODO: remove the meta tag from paste logic
+        if (firstChild && firstChild.nodeName === 'META') {
+            firstChild.parentNode?.removeChild(firstChild);
+        }
+        if (lastChild && lastChild.id === 'mce_marker') {
+            lastChild.parentNode?.removeChild(lastChild);
+        }
+        return domFragment;
+    };
+    const toDomFragment = (dom, serializer, fragment) => {
+        const html = serializer.serialize(fragment);
+        const domFragment = dom.createFragment(html);
+        return cleanupDomFragment(domFragment);
+    };
+    const listItems = (elm) => {
+        return filter$5(elm?.childNodes ?? [], (child) => {
+            return child.nodeName === 'LI';
+        });
+    };
+    const isPadding = (node) => {
+        return node.data === nbsp || isBr$7(node);
+    };
+    const isListItemPadded = (node) => {
+        return isNonNullable(node?.firstChild) && node.firstChild === node.lastChild && isPadding(node.firstChild);
+    };
+    const isEmptyOrPadded = (elm) => {
+        return !elm.firstChild || isListItemPadded(elm);
+    };
+    const trimListItems = (elms) => {
+        return elms.length > 0 && isEmptyOrPadded(elms[elms.length - 1]) ? elms.slice(0, -1) : elms;
+    };
+    const getParentLi = (dom, node) => {
+        const parentBlock = dom.getParent(node, dom.isBlock);
+        return parentBlock && parentBlock.nodeName === 'LI' ? parentBlock : null;
+    };
+    const isParentBlockLi = (dom, node) => {
+        return !!getParentLi(dom, node);
+    };
+    const getSplit = (parentNode, rng) => {
+        const beforeRng = rng.cloneRange();
+        const afterRng = rng.cloneRange();
+        beforeRng.setStartBefore(parentNode);
+        afterRng.setEndAfter(parentNode);
+        return [
+            beforeRng.cloneContents(),
+            afterRng.cloneContents()
+        ];
+    };
+    const findFirstIn = (node, rootNode) => {
+        const caretPos = CaretPosition.before(node);
+        const caretWalker = CaretWalker(rootNode);
+        const newCaretPos = caretWalker.next(caretPos);
+        return newCaretPos ? newCaretPos.toRange() : null;
+    };
+    const findLastOf = (node, rootNode) => {
+        const caretPos = CaretPosition.after(node);
+        const caretWalker = CaretWalker(rootNode);
+        const newCaretPos = caretWalker.prev(caretPos);
+        return newCaretPos ? newCaretPos.toRange() : null;
+    };
+    const insertMiddle = (target, elms, rootNode, rng) => {
+        const parts = getSplit(target, rng);
+        const parentElm = target.parentNode;
+        if (parentElm) {
+            parentElm.insertBefore(parts[0], target);
+            Tools.each(elms, (li) => {
+                parentElm.insertBefore(li, target);
+            });
+            parentElm.insertBefore(parts[1], target);
+            parentElm.removeChild(target);
+        }
+        return findLastOf(elms[elms.length - 1], rootNode);
+    };
+    const insertBefore$2 = (target, elms, rootNode) => {
+        const parentElm = target.parentNode;
+        if (parentElm) {
+            Tools.each(elms, (elm) => {
+                parentElm.insertBefore(elm, target);
+            });
+        }
+        return findFirstIn(target, rootNode);
+    };
+    const insertAfter$2 = (target, elms, rootNode, dom) => {
+        dom.insertAfter(elms.reverse(), target);
+        return findLastOf(elms[0], rootNode);
+    };
+    const insertAtCaret$1 = (serializer, dom, rng, fragment) => {
+        const domFragment = toDomFragment(dom, serializer, fragment);
+        const liTarget = getParentLi(dom, rng.startContainer);
+        const liElms = trimListItems(listItems(domFragment.firstChild));
+        const BEGINNING = 1, END = 2;
+        const rootNode = dom.getRoot();
+        const isAt = (location) => {
+            const caretPos = CaretPosition.fromRangeStart(rng);
+            const caretWalker = CaretWalker(dom.getRoot());
+            const newPos = location === BEGINNING ? caretWalker.prev(caretPos) : caretWalker.next(caretPos);
+            const newPosNode = newPos?.getNode();
+            return newPosNode ? getParentLi(dom, newPosNode) !== liTarget : true;
+        };
+        if (!liTarget) {
+            return null;
+        }
+        else if (isAt(BEGINNING)) {
+            return insertBefore$2(liTarget, liElms, rootNode);
+        }
+        else if (isAt(END)) {
+            return insertAfter$2(liTarget, liElms, rootNode, dom);
+        }
+        else {
+            return insertMiddle(liTarget, liElms, rootNode, rng);
+        }
+    };
+
+    const mergeableWrappedElements = ['pre'];
+    const shouldPasteContentOnly = (dom, fragment, parentNode, root) => {
+        const firstNode = fragment.firstChild;
+        const lastNode = fragment.lastChild;
+        const last = lastNode.attr('data-mce-type') === 'bookmark' ? lastNode.prev : lastNode;
+        const isPastingSingleElement = firstNode === last;
+        const isWrappedElement = contains$2(mergeableWrappedElements, firstNode.name);
+        if (isPastingSingleElement && isWrappedElement) {
+            const isContentEditable = firstNode.attr('contenteditable') !== 'false';
+            const isPastingInTheSameBlockTag = dom.getParent(parentNode, dom.isBlock)?.nodeName.toLowerCase() === firstNode.name;
+            const isPastingInContentEditable = Optional.from(getContentEditableRoot$1(root, parentNode)).forall(isContentEditableTrue$3);
+            return isContentEditable && isPastingInTheSameBlockTag && isPastingInContentEditable;
+        }
+        else {
+            return false;
+        }
+    };
+    const isTableCell = isTableCell$3;
+    const isTableCellContentSelected = (dom, rng, cell) => {
+        if (isNonNullable(cell)) {
+            const endCell = dom.getParent(rng.endContainer, isTableCell);
+            return cell === endCell && hasAllContentsSelected(SugarElement.fromDom(cell), rng);
+        }
+        else {
+            return false;
+        }
+    };
+    const isEditableEmptyBlock = (dom, node) => {
+        if (dom.isBlock(node) && dom.isEditable(node)) {
+            const childNodes = node.childNodes;
+            return (childNodes.length === 1 && isBr$7(childNodes[0])) || childNodes.length === 0;
+        }
+        else {
+            return false;
+        }
+    };
+    const validInsertion = (editor, value, parentNode) => {
+        // Should never insert content into bogus elements, since these can
+        // be resize handles or similar
+        if (parentNode.getAttribute('data-mce-bogus') === 'all') {
+            parentNode.parentNode?.insertBefore(editor.dom.createFragment(value), parentNode);
+        }
+        else {
+            if (isEditableEmptyBlock(editor.dom, parentNode)) {
+                editor.dom.setHTML(parentNode, value);
+            }
+            else {
+                setContentInternal$1(editor, value, { no_events: true });
+            }
+        }
+    };
+    const trimBrsFromTableCell = (dom, elm, schema) => {
+        Optional.from(dom.getParent(elm, 'td,th')).map(SugarElement.fromDom).each((el) => trimBlockTrailingBr(el, schema));
+    };
+    // Remove children nodes that are exactly the same as a parent node - name, attributes, styles
+    const reduceInlineTextElements = (editor, merge) => {
+        const textInlineElements = editor.schema.getTextInlineElements();
+        const dom = editor.dom;
+        if (merge) {
+            const root = editor.getBody();
+            const elementUtils = ElementUtils(editor);
+            const fragmentSelector = '*[data-mce-fragment]';
+            const fragments = dom.select(fragmentSelector);
+            Tools.each(fragments, (node) => {
+                const isInline = (currentNode) => isNonNullable(textInlineElements[currentNode.nodeName.toLowerCase()]);
+                const hasOneChild = (currentNode) => currentNode.childNodes.length === 1;
+                const hasNoNonInheritableStyles = (currentNode) => !(hasNonInheritableStyles(dom, currentNode) || hasConditionalNonInheritableStyles(dom, currentNode));
+                if (hasNoNonInheritableStyles(node) && isInline(node) && hasOneChild(node)) {
+                    const styles = getStyleProps(dom, node);
+                    const isOverridden = (oldStyles, newStyles) => forall(oldStyles, (style) => contains$2(newStyles, style));
+                    const overriddenByAllChildren = (childNode) => hasOneChild(node) && dom.is(childNode, fragmentSelector) && isInline(childNode) &&
+                        (childNode.nodeName === node.nodeName && isOverridden(styles, getStyleProps(dom, childNode)) || overriddenByAllChildren(childNode.children[0]));
+                    const identicalToParent = (parentNode) => isNonNullable(parentNode) && parentNode !== root
+                        && (elementUtils.compare(node, parentNode) || identicalToParent(parentNode.parentElement));
+                    const conflictWithInsertedParent = (parentNode) => isNonNullable(parentNode) && parentNode !== root
+                        && dom.is(parentNode, fragmentSelector) && (hasStyleConflict(dom, node, parentNode) || conflictWithInsertedParent(parentNode.parentElement));
+                    if (overriddenByAllChildren(node.children[0]) || (identicalToParent(node.parentElement) && !conflictWithInsertedParent(node.parentElement))) {
+                        dom.remove(node, true);
+                    }
+                }
+            });
+            normalizeElements(editor, fromDom$1(fragments));
+        }
+    };
+    const markFragmentElements = (fragment) => {
+        let node = fragment;
+        while ((node = node.walk())) {
+            if (node.type === 1) {
+                node.attr('data-mce-fragment', '1');
+            }
+        }
+    };
+    const unmarkFragmentElements = (elm) => {
+        Tools.each(elm.getElementsByTagName('*'), (elm) => {
+            elm.removeAttribute('data-mce-fragment');
+        });
+    };
+    const isPartOfFragment = (node) => {
+        return !!node.getAttribute('data-mce-fragment');
+    };
+    const canHaveChildren = (editor, node) => {
+        return isNonNullable(node) && !editor.schema.getVoidElements()[node.nodeName];
+    };
+    const moveSelectionToMarker = (editor, marker) => {
+        let nextRng;
+        const dom = editor.dom;
+        const selection = editor.selection;
+        if (!marker) {
+            return;
+        }
+        selection.scrollIntoView(marker);
+        // If marker is in cE=false then move selection to that element instead
+        const parentEditableElm = getContentEditableRoot$1(editor.getBody(), marker);
+        if (parentEditableElm && dom.getContentEditable(parentEditableElm) === 'false') {
+            dom.remove(marker);
+            selection.select(parentEditableElm);
+            return;
+        }
+        // Move selection before marker and remove it
+        let rng = dom.createRng();
+        // If previous sibling is a text node set the selection to the end of that node
+        const node = marker.previousSibling;
+        if (isText$b(node)) {
+            rng.setStart(node, node.nodeValue?.length ?? 0);
+            const node2 = marker.nextSibling;
+            if (isText$b(node2)) {
+                node.appendData(node2.data);
+                node2.parentNode?.removeChild(node2);
+            }
+        }
+        else {
+            // If the previous sibling isn't a text node or doesn't exist set the selection before the marker node
+            rng.setStartBefore(marker);
+            rng.setEndBefore(marker);
+        }
+        const findNextCaretRng = (rng) => {
+            let caretPos = CaretPosition.fromRangeStart(rng);
+            const caretWalker = CaretWalker(editor.getBody());
+            caretPos = caretWalker.next(caretPos);
+            return caretPos?.toRange();
+        };
+        // Remove the marker node and set the new range
+        const parentBlock = dom.getParent(marker, dom.isBlock);
+        dom.remove(marker);
+        if (parentBlock && dom.isEmpty(parentBlock)) {
+            const isCell = isTableCell(parentBlock);
+            empty(SugarElement.fromDom(parentBlock));
+            rng.setStart(parentBlock, 0);
+            rng.setEnd(parentBlock, 0);
+            if (!isCell && !isPartOfFragment(parentBlock) && (nextRng = findNextCaretRng(rng))) {
+                rng = nextRng;
+                dom.remove(parentBlock);
+            }
+            else {
+                // TINY-9860: If parentBlock is a table cell, add a br without 'data-mce-bogus' attribute.
+                dom.add(parentBlock, dom.create('br', isCell ? {} : { 'data-mce-bogus': '1' }));
+            }
+        }
+        selection.setRng(rng);
+    };
+    const isWholeBlockContentInInlineFormat = (editor, rng) => {
+        const dom = editor.dom;
+        const ancestor = rng.commonAncestorContainer;
+        const elm = isText$b(ancestor) ? ancestor.parentNode : ancestor;
+        if (!isElement$7(elm) || !dom.isEditable(elm) || !isFormatElement(editor, SugarElement.fromDom(elm))) {
+            return false;
+        }
+        const block = dom.getParent(elm, dom.isBlock);
+        return isNonNullable(block)
+            && prevPosition(block, CaretPosition.fromRangeStart(rng)).isNone()
+            && nextPosition(block, CaretPosition.fromRangeEnd(rng)).isNone();
+    };
+    const deleteSelectedContent = (editor) => {
+        const dom = editor.dom;
+        // Fix for #2595 seems that delete removes one extra character on
+        // WebKit for some odd reason if you double click select a word
+        const rng = normalize(editor.selection.getRng());
+        editor.selection.setRng(rng);
+        // TINY-1044: Selecting all content in a single table cell will cause the entire table to be deleted
+        // when using the native delete command. As such we need to manually delete the cell content instead
+        const startCell = dom.getParent(rng.startContainer, isTableCell);
+        if (isTableCellContentSelected(dom, rng, startCell)) {
+            deleteCellContents(editor, rng, SugarElement.fromDom(startCell));
+            // TINY-9193: If the selection is over the whole text node in an element then Firefox incorrectly moves the caret to the previous line
+            // TINY-11953: If the selection is over the whole anchor node, then Chrome incorrectly removes parent node alongside with it's child - anchor
+            // TINY-11317: If the whole block content is selected inside a common inline format element, native delete removes the format element
+        }
+        else if (isSelectionOverWholeAnchor(rng) || isSelectionOverWholeTextNode(rng) || isWholeBlockContentInInlineFormat(editor, rng)) {
+            rng.deleteContents();
+        }
+        else {
+            editor.getDoc().execCommand('Delete', false);
+        }
+    };
+    const findMarkerNode = (scope) => {
+        for (let markerNode = scope; markerNode; markerNode = markerNode.walk()) {
+            if (markerNode.attr('id') === 'mce_marker') {
+                return Optional.some(markerNode);
+            }
+        }
+        return Optional.none();
+    };
+    const notHeadingsInSummary = (dom, node, fragment) => {
+        return exists(fragment.children(), isHeading) && dom.getParent(node, dom.isBlock)?.nodeName === 'SUMMARY';
+    };
+    const insertHtmlAtCaret = (editor, value, details) => {
+        const selection = editor.selection;
+        const dom = editor.dom;
+        // Setup parser and serializer
+        const parser = editor.parser;
+        const merge = details.merge;
+        const serializer = HtmlSerializer({
+            validate: true
+        }, editor.schema);
+        const bookmarkHtml = '<span id="mce_marker" data-mce-type="bookmark">&#xFEFF;</span>';
+        // TINY-10305: Remove all user-input zwsp to avoid impacting caret removal from content.
+        if (!details.preserve_zwsp) {
+            value = trim$2(value);
+        }
+        // Add caret at end of contents if it's missing
+        if (value.indexOf('{$caret}') === -1) {
+            value += '{$caret}';
+        }
+        // Replace the caret marker with a span bookmark element
+        value = value.replace(/\{\$caret\}/, bookmarkHtml);
+        // If selection is at <body>|<p></p> then move it into <body><p>|</p>
+        let rng = selection.getRng();
+        const caretElement = rng.startContainer;
+        const body = editor.getBody();
+        if (caretElement === body && selection.isCollapsed()) {
+            if (dom.isBlock(body.firstChild) && canHaveChildren(editor, body.firstChild) && dom.isEmpty(body.firstChild)) {
+                rng = dom.createRng();
+                rng.setStart(body.firstChild, 0);
+                rng.setEnd(body.firstChild, 0);
+                selection.setRng(rng);
+            }
+        }
+        // Insert node maker where we will insert the new HTML and get it's parent
+        if (!selection.isCollapsed()) {
+            deleteSelectedContent(editor);
+        }
+        const parentNode = selection.getNode();
+        // Parse the fragment within the context of the parent node
+        const parserArgs = { context: parentNode.nodeName.toLowerCase(), data: details.data, insert: true };
+        const fragment = parser.parse(value, parserArgs);
+        // Custom handling of lists
+        if (details.paste === true && isListFragment(editor.schema, fragment) && isParentBlockLi(dom, parentNode)) {
+            rng = insertAtCaret$1(serializer, dom, selection.getRng(), fragment);
+            if (rng) {
+                selection.setRng(rng);
+            }
+            return value;
+        }
+        if (details.paste === true && shouldPasteContentOnly(dom, fragment, parentNode, editor.getBody())) {
+            fragment.firstChild?.unwrap();
+        }
+        markFragmentElements(fragment);
+        // Move the caret to a more suitable location
+        let node = fragment.lastChild;
+        if (node && node.attr('id') === 'mce_marker') {
+            const marker = node;
+            for (node = node.prev; node; node = node.walk(true)) {
+                if (node.name === 'table') {
+                    break;
+                }
+                if (node.type === 3 || !dom.isBlock(node.name)) {
+                    if (node.parent && editor.schema.isValidChild(node.parent.name, 'span')) {
+                        node.parent.insert(marker, node, node.name === 'br');
+                    }
+                    break;
+                }
+            }
+        }
+        editor._selectionOverrides.showBlockCaretContainer(parentNode);
+        // If parser says valid we can insert the contents into that parent
+        if (!parserArgs.invalid && !notHeadingsInSummary(dom, parentNode, fragment)) {
+            value = serializer.serialize(fragment);
+            validInsertion(editor, value, parentNode);
+        }
+        else {
+            // If the fragment was invalid within that context then we need
+            // to parse and process the parent it's inserted into
+            // Insert bookmark node and get the parent
+            setContentInternal$1(editor, bookmarkHtml);
+            let parentNode = selection.getNode();
+            let tempNode;
+            const rootNode = editor.getBody();
+            // Opera will return the document node when selection is in root
+            if (isDocument$1(parentNode)) {
+                parentNode = tempNode = rootNode;
+            }
+            else {
+                tempNode = parentNode;
+            }
+            // Find the ancestor just before the root element
+            while (tempNode && tempNode !== rootNode) {
+                parentNode = tempNode;
+                tempNode = tempNode.parentNode;
+            }
+            // Get the outer/inner HTML depending on if we are in the root and parser and serialize that
+            value = parentNode === rootNode ? rootNode.innerHTML : dom.getOuterHTML(parentNode);
+            const root = parser.parse(value);
+            const markerNode = findMarkerNode(root);
+            const editingHost = markerNode.bind(findClosestEditingHost).getOr(root);
+            markerNode.each((marker) => marker.replace(fragment));
+            const fragmentNodes = getAllDescendants(fragment);
+            fragment.unwrap();
+            const invalidChildren = filter$5(fragmentNodes, (node) => isInvalid(editor.schema, node));
+            cleanInvalidNodes(invalidChildren, editor.schema, editingHost);
+            filter$1(parser.getNodeFilters(), parser.getAttributeFilters(), root);
+            value = serializer.serialize(root);
+            // Set the inner/outer HTML depending on if we are in the root or not
+            if (parentNode === rootNode) {
+                dom.setHTML(rootNode, value);
+            }
+            else {
+                dom.setOuterHTML(parentNode, value);
+            }
+        }
+        reduceInlineTextElements(editor, merge);
+        moveSelectionToMarker(editor, dom.get('mce_marker'));
+        unmarkFragmentElements(editor.getBody());
+        trimBrsFromTableCell(dom, selection.getStart(), editor.schema);
+        updateCaret(editor.schema, editor.getBody(), selection.getStart());
+        return value;
+    };
+
+    const moveSelection = (editor) => {
+        if (hasFocus(editor)) {
+            firstPositionIn(editor.getBody()).each((pos) => {
+                const node = pos.getNode();
+                const caretPos = isTable$2(node) ? firstPositionIn(node).getOr(pos) : pos;
+                editor.selection.setRng(caretPos.toRange());
+            });
+        }
+    };
+    const setEditorHtml = (editor, html, noSelection) => {
+        editor.dom.setHTML(editor.getBody(), html);
+        if (noSelection !== true) {
+            moveSelection(editor);
+        }
+    };
+    const setContentString = (editor, body, content, args) => {
+        // TINY-10305: Remove all user-input zwsp to avoid impacting caret removal from content.
+        content = trim$2(content);
+        // Padd empty content in Gecko and Safari. Commands will otherwise fail on the content
+        // It will also be impossible to place the caret in the editor unless there is a BR element present
+        if (content.length === 0 || /^\s+$/.test(content)) {
+            const padd = '<br data-mce-bogus="1">';
+            // Todo: There is a lot more root elements that need special padding
+            // so separate this and add all of them at some point.
+            if (body.nodeName === 'TABLE') {
+                content = '<tr><td>' + padd + '</td></tr>';
+            }
+            else if (/^(UL|OL)$/.test(body.nodeName)) {
+                content = '<li>' + padd + '</li>';
+            }
+            const forcedRootBlockName = getForcedRootBlock(editor);
+            // Check if forcedRootBlock is a valid child of the body
+            if (editor.schema.isValidChild(body.nodeName.toLowerCase(), forcedRootBlockName.toLowerCase())) {
+                content = padd;
+                content = editor.dom.createHTML(forcedRootBlockName, getForcedRootBlockAttrs(editor), content);
+            }
+            else if (!content) {
+                content = padd;
+            }
+            setEditorHtml(editor, content, args.no_selection);
+            return { content, html: content };
+        }
+        else {
+            if (args.format !== 'raw') {
+                content = HtmlSerializer({ validate: false }, editor.schema).serialize(editor.parser.parse(content, { isRootContent: true, insert: true }));
+            }
+            const trimmedHtml = isWsPreserveElement(SugarElement.fromDom(body)) ? content : Tools.trim(content);
+            setEditorHtml(editor, trimmedHtml, args.no_selection);
+            return { content: trimmedHtml, html: trimmedHtml };
+        }
+    };
+    const setContentTree = (editor, body, content, args) => {
+        filter$1(editor.parser.getNodeFilters(), editor.parser.getAttributeFilters(), content);
+        const html = HtmlSerializer({ validate: false }, editor.schema).serialize(content);
+        // TINY-10305: Remove all user-input zwsp to avoid impacting caret removal from content.
+        const trimmedHtml = trim$2(isWsPreserveElement(SugarElement.fromDom(body)) ? html : Tools.trim(html));
+        setEditorHtml(editor, trimmedHtml, args.no_selection);
+        return { content, html: trimmedHtml };
+    };
+    const setContentInternal = (editor, content, args) => {
+        return Optional.from(editor.getBody()).map((body) => {
+            if (isTreeNode(content)) {
+                return setContentTree(editor, body, content, args);
+            }
+            else {
+                return setContentString(editor, body, content, args);
+            }
+        }).getOr({ content, html: isTreeNode(args.content) ? '' : args.content });
+    };
+
+    const postProcessHooks = {};
+    const isPre = matchNodeNames$1(['pre']);
+    const addPostProcessHook = (name, hook) => {
+        const hooks = postProcessHooks[name];
+        if (!hooks) {
+            postProcessHooks[name] = [];
+        }
+        postProcessHooks[name].push(hook);
+    };
+    const postProcess$1 = (name, editor) => {
+        if (has$2(postProcessHooks, name)) {
+            each$e(postProcessHooks[name], (hook) => {
+                hook(editor);
+            });
+        }
+    };
+    addPostProcessHook('pre', (editor) => {
+        const rng = editor.selection.getRng();
+        const hasPreSibling = (blocks) => (pre) => {
+            const prev = pre.previousSibling;
+            return isPre(prev) && contains$2(blocks, prev);
+        };
+        const joinPre = (pre1, pre2) => {
+            const sPre2 = SugarElement.fromDom(pre2);
+            const doc = documentOrOwner(sPre2).dom;
+            remove$8(sPre2);
+            append(SugarElement.fromDom(pre1), [
+                SugarElement.fromTag('br', doc),
+                SugarElement.fromTag('br', doc),
+                ...children$2(sPre2)
+            ]);
+        };
+        if (!rng.collapsed) {
+            const blocks = editor.selection.getSelectedBlocks();
+            const preBlocks = filter$5(filter$5(blocks, isPre), hasPreSibling(blocks));
+            each$e(preBlocks, (pre) => {
+                joinPre(pre.previousSibling, pre);
+            });
+        }
+    });
+
+    const each$4 = Tools.each;
+    const canFormatBR = (editor, format, node, parentName) => {
+        // TINY-6483: Can format 'br' if it is contained in a valid empty block and an inline format is being applied
+        if (canFormatEmptyLines(editor) && isInlineFormat(format) && node.parentNode) {
+            const validBRParentElements = getTextRootBlockElements(editor.schema);
+            // If a caret node is present, the format should apply to that, not the br (applicable to collapsed selections)
+            const hasCaretNodeSibling = sibling(SugarElement.fromDom(node), (sibling) => isCaretNode(sibling.dom));
+            return hasNonNullableKey(validBRParentElements, parentName) && isEmptyNode(editor.schema, node.parentNode, { skipBogus: false, includeZwsp: true }) && !hasCaretNodeSibling;
+        }
+        else {
+            return false;
+        }
+    };
+    const applyFormatAction = (ed, name, vars, node) => {
+        const formatList = ed.formatter.get(name);
+        const format = formatList[0];
+        const isCollapsed = !node && ed.selection.isCollapsed();
+        const dom = ed.dom;
+        const selection = ed.selection;
+        const applyNodeStyle = (formatList, node) => {
+            let found = false;
+            // Look for matching formats
+            each$4(formatList, (format) => {
+                if (!isSelectorFormat(format)) {
+                    return false;
+                }
+                // Check if the node is nonediatble and if the format can override noneditable node
+                if (dom.getContentEditable(node) === 'false' && !format.ceFalseOverride) {
+                    return true;
+                }
+                // Check collapsed state if it exists
+                if (isNonNullable(format.collapsed) && format.collapsed !== isCollapsed) {
+                    return true;
+                }
+                if (dom.is(node, format.selector) && !isCaretNode(node)) {
+                    setElementFormat(ed, node, format, vars, node);
+                    found = true;
+                    return false;
+                }
+                return true;
+            });
+            return found;
+        };
+        const createWrapElement = (wrapName) => {
+            if (isString(wrapName)) {
+                const wrapElm = dom.create(wrapName);
+                setElementFormat(ed, wrapElm, format, vars, node);
+                return wrapElm;
+            }
+            else {
+                return null;
+            }
+        };
+        const applyRngStyle = (dom, rng, nodeSpecific) => {
+            const newWrappers = [];
+            let contentEditable = true;
+            // Setup wrapper element
+            const wrapName = format.inline || format.block;
+            const wrapElm = createWrapElement(wrapName);
+            const isMatchingWrappingBlock = (node) => isWrappingBlockFormat(format) && matchNode$1(ed, node, name, vars);
+            const canRenameChildBlocks = (node) => forall(node.childNodes, (child) => !isTextBlock$2(ed.schema, child) || isValid(ed, wrapName, child.nodeName.toLowerCase()));
+            const canRenameBlock = (node, parentName, isEditableDescendant) => {
+                const isValidBlockFormatForNode = isNonWrappingBlockFormat(format) &&
+                    isTextBlock$2(ed.schema, node) &&
+                    isValid(ed, parentName, wrapName) &&
+                    canRenameChildBlocks(node);
+                return isEditableDescendant && isValidBlockFormatForNode;
+            };
+            const canWrapNode = (node, parentName, isEditableDescendant, isWrappableNoneditableElm) => {
+                const nodeName = node.nodeName.toLowerCase();
+                const isValidWrapNode = isValid(ed, wrapName, nodeName) &&
+                    isValid(ed, parentName, wrapName);
+                // If it is not node specific, it means that it was not passed into 'formatter.apply` and is within the editor selection
+                const isZwsp$1 = !nodeSpecific && isText$b(node) && isZwsp(node.data);
+                const isCaret = isCaretNode(node);
+                const isCorrectFormatForNode = !isInlineFormat(format) || !dom.isBlock(node);
+                return (isEditableDescendant || isWrappableNoneditableElm) && isValidWrapNode && !isZwsp$1 && !isCaret && isCorrectFormatForNode;
+            };
+            walk$3(dom, rng, (nodes) => {
+                let currentWrapElm;
+                /**
+                 * Process a list of nodes wrap them.
+                 */
+                const process = (node) => {
+                    let hasContentEditableState = false;
+                    let lastContentEditable = contentEditable;
+                    let isWrappableNoneditableElm = false;
+                    const parentNode = node.parentNode;
+                    const parentName = parentNode.nodeName.toLowerCase();
+                    // Node has a contentEditable value
+                    const contentEditableValue = dom.getContentEditable(node);
+                    if (isNonNullable(contentEditableValue)) {
+                        lastContentEditable = contentEditable;
+                        contentEditable = contentEditableValue === 'true';
+                        // Unless the noneditable element is wrappable, we don't want to wrap the container, only it's editable children
+                        hasContentEditableState = true;
+                        isWrappableNoneditableElm = isWrappableNoneditable(ed, node);
+                    }
+                    const isEditableDescendant = contentEditable && !hasContentEditableState;
+                    // Stop wrapping on br elements except when valid
+                    if (isBr$7(node) && !canFormatBR(ed, format, node, parentName)) {
+                        currentWrapElm = null;
+                        // Remove any br elements when we wrap things
+                        if (isBlockFormat(format)) {
+                            dom.remove(node);
+                        }
+                        return;
+                    }
+                    if (isMatchingWrappingBlock(node)) {
+                        currentWrapElm = null;
+                        return;
+                    }
+                    if (canRenameBlock(node, parentName, isEditableDescendant)) {
+                        const elm = dom.rename(node, wrapName);
+                        setElementFormat(ed, elm, format, vars, node);
+                        newWrappers.push(elm);
+                        currentWrapElm = null;
+                        return;
+                    }
+                    if (isSelectorFormat(format)) {
+                        let found = applyNodeStyle(formatList, node);
+                        // TINY-6567/TINY-7393: Include the parent if using an expanded selector format and no match was found for the current node
+                        if (!found && isNonNullable(parentNode) && shouldExpandToSelector(format)) {
+                            found = applyNodeStyle(formatList, parentNode);
+                        }
+                        // Continue processing if a selector match wasn't found and a inline element is defined
+                        if (!isInlineFormat(format) || found) {
+                            currentWrapElm = null;
+                            return;
+                        }
+                    }
+                    if (isNonNullable(wrapElm) && canWrapNode(node, parentName, isEditableDescendant, isWrappableNoneditableElm)) {
+                        // Start wrapping
+                        if (!currentWrapElm) {
+                            // Wrap the node
+                            currentWrapElm = dom.clone(wrapElm, false);
+                            parentNode.insertBefore(currentWrapElm, node);
+                            newWrappers.push(currentWrapElm);
+                        }
+                        // Wrappable noneditable element has been handled so go back to previous state
+                        if (isWrappableNoneditableElm && hasContentEditableState) {
+                            contentEditable = lastContentEditable;
+                        }
+                        currentWrapElm.appendChild(node);
+                    }
+                    else {
+                        // Start a new wrapper for possible children
+                        currentWrapElm = null;
+                        each$e(from(node.childNodes), process);
+                        if (hasContentEditableState) {
+                            contentEditable = lastContentEditable; // Restore last contentEditable state from stack
+                        }
+                        // End the last wrapper
+                        currentWrapElm = null;
+                    }
+                };
+                each$e(nodes, process);
+            });
+            // Apply formats to links as well to get the color of the underline to change as well
+            if (format.links === true) {
+                each$e(newWrappers, (wrapper) => {
+                    const process = (target) => {
+                        if (target.nodeName === 'A') {
+                            setElementFormat(ed, target, format, vars, node);
+                        }
+                        each$e(from(target.childNodes), process);
+                    };
+                    process(wrapper);
+                });
+            }
+            normalizeFontSizeElementsAfterApply(ed, name, fromDom$1(newWrappers));
+            // Cleanup
+            each$e(newWrappers, (node) => {
+                const getChildCount = (node) => {
+                    let count = 0;
+                    each$e(node.childNodes, (node) => {
+                        if (!isEmptyTextNode$1(node) && !isBookmarkNode$1(node)) {
+                            count++;
+                        }
+                    });
+                    return count;
+                };
+                const mergeStyles = (node) => {
+                    // Check if a child was found and of the same type as the current node
+                    const childElement = find$2(node.childNodes, isElementNode$1)
+                        .filter((child) => dom.getContentEditable(child) !== 'false' && matchName(dom, child, format));
+                    return childElement.map((child) => {
+                        const clone = dom.clone(child, false);
+                        setElementFormat(ed, clone, format, vars, node);
+                        dom.replace(clone, node, true);
+                        dom.remove(child, true);
+                        return clone;
+                    }).getOr(node);
+                };
+                const childCount = getChildCount(node);
+                // Remove empty nodes but only if there is multiple wrappers and they are not block
+                // elements so never remove single <h1></h1> since that would remove the
+                // current empty block element where the caret is at
+                if ((newWrappers.length > 1 || !dom.isBlock(node)) && childCount === 0) {
+                    dom.remove(node, true);
+                    return;
+                }
+                if (isInlineFormat(format) || isBlockFormat(format) && format.wrapper) {
+                    // Merges the current node with it's children of similar type to reduce the number of elements
+                    if (!format.exact && childCount === 1) {
+                        node = mergeStyles(node);
+                    }
+                    mergeWithChildren(ed, formatList, vars, node);
+                    mergeWithParents(ed, format, name, vars, node);
+                    mergeBackgroundColorAndFontSize(dom, format, vars, node);
+                    mergeTextDecorationsAndColor(dom, format, vars, node);
+                    mergeSubSup(dom, format, vars, node);
+                    mergeSiblings(ed, format, vars, node);
+                }
+            });
+        };
+        const targetNode = isNode(node) ? node : selection.getNode();
+        if (dom.getContentEditable(targetNode) === 'false' && !isWrappableNoneditable(ed, targetNode)) {
+            // node variable is used by other functions above in the same scope so need to set it here
+            node = targetNode;
+            applyNodeStyle(formatList, node);
+            if (hasEditableDescendants(dom, node)) {
+                each$e(getEditableDescendants(dom, node), (island) => {
+                    const rng = dom.createRng();
+                    rng.selectNodeContents(island);
+                    applyRngStyle(dom, rng, true);
+                });
+                return;
+            }
+            if (isBlockFormat(format) && !dom.isBlock(node)) {
+                const parentBlock = dom.getParent(node, dom.isBlock);
+                if (dom.isEditable(parentBlock)) {
+                    const wrapperElementName = format.block;
+                    if (parentBlock.nodeName.toLowerCase() === wrapperElementName.toLowerCase()) {
+                        setElementFormat(ed, parentBlock, format, vars, node);
+                    }
+                    else if (!isWrappingBlockFormat(format)) {
+                        const elm = dom.rename(parentBlock, wrapperElementName);
+                        setElementFormat(ed, elm, format, vars, node);
+                    }
+                }
+            }
+            else {
+                const selectorFormats = filter$5(formatList, isSelectorFormat);
+                Optional.from(dom.getParent(node, (candidate) => exists(selectorFormats, (fmt) => dom.is(candidate, fmt.selector))))
+                    .filter(dom.isEditable)
+                    .each((parent) => applyNodeStyle(formatList, parent));
+            }
+            fireFormatApply(ed, name, node, vars);
+            return;
+        }
+        if (format) {
+            if (node) {
+                if (isNode(node)) {
+                    if (!applyNodeStyle(formatList, node)) {
+                        const rng = dom.createRng();
+                        rng.setStartBefore(node);
+                        rng.setEndAfter(node);
+                        applyRngStyle(dom, expandRng(dom, rng, formatList), true);
+                    }
+                }
+                else {
+                    applyRngStyle(dom, node, true);
+                }
+            }
+            else {
+                if (!isCollapsed || !isInlineFormat(format) || getCellsFromEditor(ed).length) {
+                    // Apply formatting to selection
+                    selection.setRng(normalize(selection.getRng()));
+                    preserveSelection(ed, () => {
+                        runOnRanges(ed, (selectionRng, fake) => {
+                            const expandedRng = fake ? selectionRng : expandRng(dom, selectionRng, formatList);
+                            applyRngStyle(dom, expandedRng, false);
+                        });
+                    }, always);
+                    ed.nodeChanged();
+                }
+                else {
+                    applyCaretFormat(ed, name, vars);
+                }
+                getExpandedListItemFormat(ed.formatter, name).each((liFmt) => {
+                    const list = getFullySelectedListItems(ed);
+                    each$e(list, (li) => applyStyles(dom, li, liFmt, vars));
+                });
+            }
+            postProcess$1(name, ed);
+        }
+        fireFormatApply(ed, name, node, vars);
+    };
+    const applyFormat$1 = (editor, name, vars, node) => {
+        if (node || editor.selection.isEditable()) {
+            applyFormatAction(editor, name, vars, node);
+        }
+    };
+
+    const hasVars = (value) => has$2(value, 'vars');
+    const setup$A = (registeredFormatListeners, editor) => {
+        registeredFormatListeners.set({});
+        editor.on('NodeChange', (e) => {
+            updateAndFireChangeCallbacks(editor, e.element, registeredFormatListeners.get());
+        });
+        editor.on('FormatApply FormatRemove', (e) => {
+            const element = Optional.from(e.node)
+                .map((nodeOrRange) => isNode(nodeOrRange) ? nodeOrRange : nodeOrRange.startContainer)
+                .bind((node) => isElement$7(node) ? Optional.some(node) : Optional.from(node.parentElement))
+                .getOrThunk(() => fallbackElement(editor));
+            updateAndFireChangeCallbacks(editor, element, registeredFormatListeners.get());
+        });
+    };
+    const fallbackElement = (editor) => editor.selection.getStart();
+    const matchingNode = (editor, parents, format, similar, vars) => {
+        const isMatchingNode = (node) => {
+            const matchingFormat = editor.formatter.matchNode(node, format, vars ?? {}, similar);
+            return !isUndefined(matchingFormat);
+        };
+        const isUnableToMatch = (node) => {
+            if (matchesUnInheritedFormatSelector(editor, node, format)) {
+                return true;
+            }
+            else {
+                if (!similar) {
+                    // If we want to find an exact match, then finding a similar match halfway up the parents tree is bad
+                    return isNonNullable(editor.formatter.matchNode(node, format, vars, true));
+                }
+                else {
+                    return false;
+                }
+            }
+        };
+        return findUntil$1(parents, isMatchingNode, isUnableToMatch);
+    };
+    const getParents = (editor, elm) => {
+        const element = elm ?? fallbackElement(editor);
+        return filter$5(getParents$2(editor.dom, element), (node) => isElement$7(node) && !isBogus$1(node));
+    };
+    const updateAndFireChangeCallbacks = (editor, elm, registeredCallbacks) => {
+        // Ignore bogus nodes like the <a> tag created by moveStart()
+        const parents = getParents(editor, elm);
+        each$d(registeredCallbacks, (data, format) => {
+            const runIfChanged = (spec) => {
+                const match = matchingNode(editor, parents, format, spec.similar, hasVars(spec) ? spec.vars : undefined);
+                const isSet = match.isSome();
+                if (spec.state.get() !== isSet) {
+                    spec.state.set(isSet);
+                    const node = match.getOr(elm);
+                    if (hasVars(spec)) {
+                        spec.callback(isSet, { node, format, parents });
+                    }
+                    else {
+                        each$e(spec.callbacks, (callback) => callback(isSet, { node, format, parents }));
+                    }
+                }
+            };
+            each$e([data.withSimilar, data.withoutSimilar], runIfChanged);
+            each$e(data.withVars, runIfChanged);
+        });
+    };
+    const addListeners = (editor, registeredFormatListeners, formats, callback, similar, vars) => {
+        const formatChangeItems = registeredFormatListeners.get();
+        each$e(formats.split(','), (format) => {
+            const group = get$b(formatChangeItems, format).getOrThunk(() => {
+                const base = {
+                    withSimilar: {
+                        state: Cell(false),
+                        similar: true,
+                        callbacks: []
+                    },
+                    withoutSimilar: {
+                        state: Cell(false),
+                        similar: false,
+                        callbacks: []
+                    },
+                    withVars: []
+                };
+                formatChangeItems[format] = base;
+                return base;
+            });
+            const getCurrent = () => {
+                const parents = getParents(editor);
+                return matchingNode(editor, parents, format, similar, vars).isSome();
+            };
+            if (isUndefined(vars)) {
+                const toAppendTo = similar ? group.withSimilar : group.withoutSimilar;
+                toAppendTo.callbacks.push(callback);
+                if (toAppendTo.callbacks.length === 1) {
+                    toAppendTo.state.set(getCurrent());
+                }
+            }
+            else {
+                group.withVars.push({
+                    state: Cell(getCurrent()),
+                    similar,
+                    vars,
+                    callback
+                });
+            }
+        });
+        registeredFormatListeners.set(formatChangeItems);
+    };
+    const removeListeners = (registeredFormatListeners, formats, callback) => {
+        const formatChangeItems = registeredFormatListeners.get();
+        each$e(formats.split(','), (format) => get$b(formatChangeItems, format).each((group) => {
+            formatChangeItems[format] = {
+                withSimilar: {
+                    ...group.withSimilar,
+                    callbacks: filter$5(group.withSimilar.callbacks, (cb) => cb !== callback),
+                },
+                withoutSimilar: {
+                    ...group.withoutSimilar,
+                    callbacks: filter$5(group.withoutSimilar.callbacks, (cb) => cb !== callback),
+                },
+                withVars: filter$5(group.withVars, (item) => item.callback !== callback),
+            };
+        }));
+        registeredFormatListeners.set(formatChangeItems);
+    };
+    const formatChangedInternal = (editor, registeredFormatListeners, formats, callback, similar, vars) => {
+        addListeners(editor, registeredFormatListeners, formats, callback, similar, vars);
+        return {
+            unbind: () => removeListeners(registeredFormatListeners, formats, callback)
+        };
+    };
+
+    const toggle = (editor, name, vars, node) => {
+        const fmt = editor.formatter.get(name);
+        if (fmt) {
+            if (match$2(editor, name, vars, node) && (!('toggle' in fmt[0]) || fmt[0].toggle)) {
+                removeFormat$1(editor, name, vars, node);
+            }
+            else {
+                applyFormat$1(editor, name, vars, node);
+            }
         }
     };
 
@@ -21461,11 +24064,11 @@
         return elms.length > 0 ? fromElements([wrapped]) : wrapped;
     };
     const directListWrappers = (commonAnchorContainer) => {
-        if (isListItem$1(commonAnchorContainer)) {
-            return parent(commonAnchorContainer).filter(isList).fold(constant([]), (listElm) => [commonAnchorContainer, listElm]);
+        if (isListItem$2(commonAnchorContainer)) {
+            return parent(commonAnchorContainer).filter(isList$1).fold(constant([]), (listElm) => [commonAnchorContainer, listElm]);
         }
         else {
-            return isList(commonAnchorContainer) ? [commonAnchorContainer] : [];
+            return isList$1(commonAnchorContainer) ? [commonAnchorContainer] : [];
         }
     };
     const getWrapElements = (rootNode, rng, schema) => {
@@ -21478,7 +24081,7 @@
     };
     const emptyFragment = () => fromElements([]);
     const getFragmentFromRange = (rootNode, rng, schema) => wrap(SugarElement.fromDom(rng.cloneContents()), getWrapElements(rootNode, rng, schema));
-    const getParentTable = (rootElm, cell) => ancestor$3(cell, 'table', curry(eq, rootElm));
+    const getParentTable = (rootElm, cell) => ancestor$4(cell, 'table', curry(eq, rootElm));
     const getTableFragment = (rootNode, selectedTableCells) => getParentTable(rootNode, selectedTableCells[0]).bind((tableElm) => {
         const firstCell = selectedTableCells[0];
         const lastCell = selectedTableCells[selectedTableCells.length - 1];
@@ -21497,7 +24100,6 @@
     };
     const getContextNodeName = (parentBlockOpt) => parentBlockOpt.map((block) => block.nodeName).getOr('div').toLowerCase();
     const getTextContent = (editor) => Optional.from(editor.selection.getRng()).map((rng) => {
-        var _a;
         const parentBlockOpt = Optional.from(editor.dom.getParent(rng.commonAncestorContainer, editor.dom.isBlock));
         const body = editor.getBody();
         const contextNodeName = getContextNodeName(parentBlockOpt);
@@ -21510,7 +24112,7 @@
         }, rangeContentClone.dom);
         const text = getInnerText(bin);
         // textContent will not strip leading/trailing spaces since it doesn't consider how it'll render
-        const nonRenderedText = trim$2((_a = bin.textContent) !== null && _a !== void 0 ? _a : '');
+        const nonRenderedText = trim$2(bin.textContent ?? '');
         editor.dom.remove(bin);
         if (isCollapsibleWhitespace(nonRenderedText, 0) || isCollapsibleWhitespace(nonRenderedText, nonRenderedText.length - 1)) {
             // If the bin contains a trailing/leading space, then we need to inspect the parent block to see if we should include the spaces
@@ -21554,7 +24156,7 @@
             }
         }
     };
-    const setupArgs$3 = (args, format) => ({
+    const setupArgs$2 = (args, format) => ({
         ...args,
         format,
         get: true,
@@ -21562,7 +24164,7 @@
         getInner: true
     });
     const getSelectedContentInternal = (editor, format, args = {}) => {
-        const defaultedArgs = setupArgs$3(args, format);
+        const defaultedArgs = setupArgs$2(args, format);
         return preProcessGetContent(editor, defaultedArgs).fold(identity, (updatedArgs) => {
             const content = extractSelectedContent(editor, updatedArgs);
             return postProcessGetContent(editor, content, updatedArgs);
@@ -21702,7 +24304,7 @@
      * @private
      */
     const getOuterHtml = (elm) => {
-        if (isElement$6(elm)) {
+        if (isElement$7(elm)) {
             return elm.outerHTML;
         }
         else if (isText$b(elm)) {
@@ -21756,7 +24358,7 @@
             }
         });
     };
-    const read$2 = (elm, trimZwsp) => filter$5(map$3(from(elm.childNodes), trimZwsp ? compose(trim$2, getOuterHtml) : getOuterHtml), (item) => {
+    const read$2 = (elm, trimZwsp) => filter$5(map$3(from(elm.childNodes), compose(trim$2, getOuterHtml) ), (item) => {
         return item.length > 0;
     });
     const write = (fragments, elm) => {
@@ -21768,7 +24370,7 @@
     // We need to create a temporary document instead of using the global document since
     // innerHTML on a detached element will still make http requests to the images
     const lazyTempDocument = cached(() => document.implementation.createHTMLDocument('undo'));
-    const hasIframes = (body) => body.querySelector('iframe') !== null;
+    const shouldBeFragmented = (body) => body.querySelector(`iframe, ${ucVideoNodeName}`) !== null;
     const createFragmentedLevel = (fragments) => {
         return {
             type: 'fragmented',
@@ -21790,7 +24392,7 @@
     const createFromEditor = (editor) => {
         const tempAttrs = editor.serializer.getTempAttrs();
         const body = trim$1(editor.getBody(), tempAttrs);
-        return hasIframes(body) ? createFragmentedLevel(read$2(body, true)) : createCompleteLevel(trim$2(body.innerHTML));
+        return shouldBeFragmented(body) ? createFragmentedLevel(read$2(body)) : createCompleteLevel(trim$2(body.innerHTML));
     };
     const applyToEditor = (editor, level, before) => {
         const bookmark = before ? level.beforeBookmark : level.bookmark;
@@ -21815,16 +24417,19 @@
     const getLevelContent = (level) => {
         return level.type === 'fragmented' ? level.fragments.join('') : level.content;
     };
-    const getCleanLevelContent = (level) => {
+    const getCleanLevelContent = (isReadonly, level) => {
         const elm = SugarElement.fromTag('body', lazyTempDocument());
-        set$3(elm, getLevelContent(level));
+        set$4(elm, getLevelContent(level));
         each$e(descendants(elm, '*[data-mce-bogus]'), unwrap);
-        return get$8(elm);
+        if (isReadonly) {
+            each$e(descendants(elm, 'details[open]'), (element) => remove$9(element, 'open'));
+        }
+        return get$9(elm);
     };
     const hasEqualContent = (level1, level2) => getLevelContent(level1) === getLevelContent(level2);
-    const hasEqualCleanedContent = (level1, level2) => getCleanLevelContent(level1) === getCleanLevelContent(level2);
+    const hasEqualCleanedContent = (isReadonly, level1, level2) => getCleanLevelContent(isReadonly, level1) === getCleanLevelContent(isReadonly, level2);
     // Most of the time the contents is equal so it's faster to first check that using strings then fallback to a cleaned dom comparison
-    const isEq$1 = (level1, level2) => {
+    const isEq$1 = (isReadonly, level1, level2) => {
         if (!level1 || !level2) {
             return false;
         }
@@ -21832,7 +24437,7 @@
             return true;
         }
         else {
-            return hasEqualCleanedContent(level1, level2);
+            return hasEqualCleanedContent(isReadonly, level1, level2);
         }
     };
 
@@ -21872,7 +24477,7 @@
             return null;
         }
         // Add undo level if needed
-        if (lastLevel && isEq$1(lastLevel, newLevel)) {
+        if (lastLevel && isEq$1(editor.readonly, lastLevel, newLevel)) {
             return null;
         }
         // Set before bookmark on previous level
@@ -21960,7 +24565,7 @@
     };
     const hasUndo$1 = (editor, undoManager, index) => 
     // Has undo levels or typing and content isn't the same as the initial level
-    index.get() > 0 || (undoManager.typing && undoManager.data[0] && !isEq$1(createFromEditor(editor), undoManager.data[0]));
+    index.get() > 0 || (undoManager.typing && undoManager.data[0] && !isEq$1(editor.readonly, createFromEditor(editor), undoManager.data[0]));
     const hasRedo$1 = (undoManager, index) => index.get() < undoManager.data.length - 1 && !undoManager.typing;
     const transact$1 = (undoManager, locks, callback) => {
         endTyping(undoManager, locks);
@@ -22030,7 +24635,7 @@
         formatter: {
             match: (name, vars, node, similar) => match$2(editor, name, vars, node, similar),
             matchAll: (names, vars) => matchAll(editor, names, vars),
-            matchNode: (node, name, vars, similar) => matchNode(editor, node, name, vars, similar),
+            matchNode: (node, name, vars, similar) => matchNode$1(editor, node, name, vars, similar),
             canApply: (name) => canApply(editor, name),
             closest: (names) => closest(editor, names),
             apply: (name, vars, node) => applyFormat$1(editor, name, vars, node),
@@ -22160,10 +24765,10 @@
         };
     };
     const isRtc = (editor) => has$2(editor.plugins, 'rtc');
-    const getRtcSetup = (editor) => get$a(editor.plugins, 'rtc').bind((rtcPlugin) => 
+    const getRtcSetup = (editor) => get$b(editor.plugins, 'rtc').bind((rtcPlugin) => 
     // This might not exist if the stub plugin is loaded on cloud
     Optional.from(rtcPlugin.setup));
-    const setup$t = (editor) => {
+    const setup$z = (editor) => {
         const editorCast = editor;
         return getRtcSetup(editor).fold(() => {
             editorCast.rtcInstance = makePlainAdaptor(editor);
@@ -22227,7 +24832,7 @@
     };
     const formatChanged = (editor, registeredFormatListeners, formats, callback, similar, vars) => getRtcInstanceWithError(editor).formatter.formatChanged(registeredFormatListeners, formats, callback, similar, vars);
     const getContent$2 = (editor, args) => getRtcInstanceWithFallback(editor).editor.getContent(args);
-    const setContent$2 = (editor, content, args) => getRtcInstanceWithFallback(editor).editor.setContent(content, args);
+    const setContent$1 = (editor, content, args) => getRtcInstanceWithFallback(editor).editor.setContent(content, args);
     const insertContent$1 = (editor, value, details) => getRtcInstanceWithFallback(editor).editor.insertContent(value, details);
     const getSelectedContent = (editor, format, args) => getRtcInstanceWithError(editor).selection.getContent(format, args);
     const addVisual$1 = (editor, elm) => getRtcInstanceWithError(editor).editor.addVisual(elm);
@@ -22236,99 +24841,6 @@
     const getContent$1 = (editor, args = {}) => {
         const format = args.format ? args.format : 'html';
         return getSelectedContent(editor, format, args);
-    };
-
-    const removeEmpty = (text) => {
-        if (text.dom.length === 0) {
-            remove$8(text);
-            return Optional.none();
-        }
-        else {
-            return Optional.some(text);
-        }
-    };
-    const walkPastBookmark = (node, start) => node.filter((elm) => BookmarkManager.isBookmarkNode(elm.dom))
-        .bind(start ? nextSibling : prevSibling);
-    const merge = (outer, inner, rng, start, schema) => {
-        const outerElm = outer.dom;
-        const innerElm = inner.dom;
-        const oldLength = start ? outerElm.length : innerElm.length;
-        if (start) {
-            mergeTextNodes(outerElm, innerElm, schema, false, !start);
-            rng.setStart(innerElm, oldLength);
-        }
-        else {
-            mergeTextNodes(innerElm, outerElm, schema, false, !start);
-            rng.setEnd(innerElm, oldLength);
-        }
-    };
-    const normalizeTextIfRequired = (inner, start, schema) => {
-        parent(inner).each((root) => {
-            const text = inner.dom;
-            if (start && needsToBeNbspLeft(root, CaretPosition(text, 0), schema)) {
-                normalizeWhitespaceAfter(text, 0, schema);
-            }
-            else if (!start && needsToBeNbspRight(root, CaretPosition(text, text.length), schema)) {
-                normalizeWhitespaceBefore(text, text.length, schema);
-            }
-        });
-    };
-    const mergeAndNormalizeText = (outerNode, innerNode, rng, start, schema) => {
-        outerNode.bind((outer) => {
-            // Normalize the text outside the inserted content
-            const normalizer = start ? normalizeWhitespaceBefore : normalizeWhitespaceAfter;
-            normalizer(outer.dom, start ? outer.dom.length : 0, schema);
-            // Merge the inserted content with other text nodes
-            return innerNode.filter(isText$c).map((inner) => merge(outer, inner, rng, start, schema));
-        }).orThunk(() => {
-            // Note: Attempt to leave the inserted/inner content as is and only adjust if absolutely required
-            const innerTextNode = walkPastBookmark(innerNode, start).or(innerNode).filter(isText$c);
-            return innerTextNode.map((inner) => normalizeTextIfRequired(inner, start, schema));
-        });
-    };
-    const rngSetContent = (rng, fragment, schema) => {
-        const firstChild = Optional.from(fragment.firstChild).map(SugarElement.fromDom);
-        const lastChild = Optional.from(fragment.lastChild).map(SugarElement.fromDom);
-        rng.deleteContents();
-        rng.insertNode(fragment);
-        const prevText = firstChild.bind(prevSibling).filter(isText$c).bind(removeEmpty);
-        const nextText = lastChild.bind(nextSibling).filter(isText$c).bind(removeEmpty);
-        // Join and normalize text
-        mergeAndNormalizeText(prevText, firstChild, rng, true, schema);
-        mergeAndNormalizeText(nextText, lastChild, rng, false, schema);
-        rng.collapse(false);
-    };
-    const setupArgs$2 = (args, content) => ({
-        format: 'html',
-        ...args,
-        set: true,
-        selection: true,
-        content
-    });
-    const cleanContent = (editor, args) => {
-        if (args.format !== 'raw') {
-            // Find which context to parse the content in
-            const rng = editor.selection.getRng();
-            const contextBlock = editor.dom.getParent(rng.commonAncestorContainer, editor.dom.isBlock);
-            const contextArgs = contextBlock ? { context: contextBlock.nodeName.toLowerCase() } : {};
-            const node = editor.parser.parse(args.content, { forced_root_block: false, ...contextArgs, ...args });
-            return HtmlSerializer({ validate: false }, editor.schema).serialize(node);
-        }
-        else {
-            return args.content;
-        }
-    };
-    const setContent$1 = (editor, content, args = {}) => {
-        const defaultedArgs = setupArgs$2(args, content);
-        preProcessSetContent(editor, defaultedArgs).each((updatedArgs) => {
-            // Sanitize the content
-            const cleanedContent = cleanContent(editor, updatedArgs);
-            const rng = editor.selection.getRng();
-            rngSetContent(rng, rng.createContextualFragment(cleanedContent), editor.schema);
-            editor.selection.setRng(rng);
-            scrollRangeIntoView(editor, rng);
-            postProcessSetContent(editor, cleanedContent, updatedArgs);
-        });
     };
 
     const deleteFromCallbackMap = (callbackMap, selector, callback) => {
@@ -22472,6 +24984,8 @@
          */
         const getContent = (args) => getContent$1(editor, args);
         /**
+         * This method has been deprecated. Use "editor.insertContent" instead.
+         *
          * Sets the current selection to the specified content. If any contents is selected it will be replaced
          * with the contents passed in to this function. If there is no selection the contents will be inserted
          * where the caret is placed in the editor/page.
@@ -22483,7 +24997,7 @@
          * // Inserts some HTML contents at the current selection
          * tinymce.activeEditor.selection.setContent('<strong>Some contents</strong>');
          */
-        const setContent = (content, args) => setContent$1(editor, content, args);
+        const setContent = (content, args) => setContentExternal(editor, content, args);
         /**
          * Returns the start element of a selection range. If the start is in a text
          * node the parent element will be returned.
@@ -22618,7 +25132,7 @@
                 try {
                     return sourceRange.compareBoundaryPoints(how, destinationRange);
                 }
-                catch (_a) {
+                catch {
                     // Gecko throws wrong document exception if the range points
                     // to nodes that where removed from the dom #6690
                     // Browsers should mutate existing DOMRange instances so that they always point
@@ -22646,7 +25160,7 @@
                     rng = processRanges(editor, [rng])[0];
                 }
             }
-            catch (_a) {
+            catch {
                 // IE throws unspecified error here if TinyMCE is placed in a frame/iframe
             }
             // No range found then create an empty one
@@ -22694,7 +25208,7 @@
                     sel.removeAllRanges();
                     sel.addRange(rng);
                 }
-                catch (_a) {
+                catch {
                     // IE might throw errors here if the editor is within a hidden container and selection is changed
                 }
                 // Forward is set to false and we have an extend function
@@ -22706,7 +25220,7 @@
                 selectedRange = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
             }
             // WebKit edge case selecting images works better using setBaseAndExtent when the image is floated
-            if (!rng.collapsed && rng.startContainer === rng.endContainer && (sel === null || sel === void 0 ? void 0 : sel.setBaseAndExtent)) {
+            if (!rng.collapsed && rng.startContainer === rng.endContainer && sel?.setBaseAndExtent) {
                 if (rng.endOffset - rng.startOffset < 2) {
                     if (rng.startContainer.hasChildNodes()) {
                         const node = rng.startContainer.childNodes[rng.startOffset];
@@ -22736,7 +25250,7 @@
          * tinymce.activeEditor.selection.setNode(tinymce.activeEditor.dom.create('img', { src: 'some.gif', title: 'some title' }));
          */
         const setNode = (elm) => {
-            setContent(dom.getOuterHTML(elm));
+            setContentInternal$1(editor, dom.getOuterHTML(elm));
             return elm;
         };
         /**
@@ -22750,10 +25264,21 @@
          */
         const getNode$1 = () => getNode(editor.getBody(), getRng$1());
         const getSelectedBlocks$1 = (startElm, endElm) => getSelectedBlocks(dom, getRng$1(), startElm, endElm);
+        /**
+         * Returns the blocks whose whole content is inside the current selection. Blocks that are only
+         * partially selected are not included, and a collapsed selection returns an empty array.
+         *
+         * @method getFullySelectedBlocks
+         * @return {Array} Array with the fully selected block elements.
+         * @example
+         * // Alerts the number of blocks that are entirely selected
+         * alert(tinymce.activeEditor.selection.getFullySelectedBlocks().length);
+         */
+        const getFullySelectedBlocks = () => getFullySelectedBlocks$1(exports);
         const isForward = () => {
             const sel = getSel();
-            const anchorNode = sel === null || sel === void 0 ? void 0 : sel.anchorNode;
-            const focusNode = sel === null || sel === void 0 ? void 0 : sel.focusNode;
+            const anchorNode = sel?.anchorNode;
+            const focusNode = sel?.focusNode;
             // No support for selection direction then always return true
             if (!sel || !anchorNode || !focusNode || isRestrictedNode(anchorNode) || isRestrictedNode(focusNode)) {
                 return true;
@@ -22766,7 +25291,7 @@
                 focusRange.setStart(focusNode, sel.focusOffset);
                 focusRange.collapse(true);
             }
-            catch (_a) {
+            catch {
                 // Safari can generate an invalid selection and error. Silently handle it and default to forward.
                 // See https://bugs.webkit.org/show_bug.cgi?id=230594.
                 return true;
@@ -22858,6 +25383,7 @@
             getStart: getStart$1,
             getEnd: getEnd$1,
             getSelectedBlocks: getSelectedBlocks$1,
+            getFullySelectedBlocks,
             normalize,
             selectorChanged,
             selectorChangedWithUnbind,
@@ -22905,7 +25431,7 @@
                     if (node) {
                         node.remove();
                         // Is the parent to be considered empty after we removed the BR
-                        if (isEmpty(schema, nonEmptyElements, whitespaceElements, parent)) {
+                        if (isEmpty$2(schema, nonEmptyElements, whitespaceElements, parent)) {
                             const elementRule = schema.getElementRule(parent.name);
                             // Remove or padd the element depending on schema rule
                             if (elementRule) {
@@ -22996,7 +25522,7 @@
                 const node = nodes[i];
                 if (node.attr('data-mce-type') === 'bookmark' && !args.cleanup) {
                     // We maybe dealing with a "filled" bookmark. If so just remove the node, otherwise unwrap it
-                    const hasChildren = Optional.from(node.firstChild).exists((firstChild) => { var _a; return !isZwsp((_a = firstChild.value) !== null && _a !== void 0 ? _a : ''); });
+                    const hasChildren = Optional.from(node.firstChild).exists((firstChild) => !isZwsp(firstChild.value ?? ''));
                     if (hasChildren) {
                         node.unwrap();
                     }
@@ -23008,7 +25534,6 @@
         });
         // Force script into CDATA sections and remove the mce- prefix also add comments around styles
         htmlParser.addNodeFilter('script,style', (nodes, name) => {
-            var _a;
             const trim = (value) => {
                 /* jshint maxlen:255 */
                 /* eslint max-len:0 */
@@ -23021,7 +25546,7 @@
             while (i--) {
                 const node = nodes[i];
                 const firstChild = node.firstChild;
-                const value = (_a = firstChild === null || firstChild === void 0 ? void 0 : firstChild.value) !== null && _a !== void 0 ? _a : '';
+                const value = firstChild?.value ?? '';
                 if (name === 'script') {
                     // Remove mce- prefix from script elements and remove default type since the user specified
                     // a script element without type attribute
@@ -23040,22 +25565,16 @@
                 }
             }
         });
-        // Convert comments to cdata and handle protected comments
+        // Convert comments to cdata
         htmlParser.addNodeFilter('#comment', (nodes) => {
             let i = nodes.length;
             while (i--) {
                 const node = nodes[i];
                 const value = node.value;
-                if (settings.preserve_cdata && (value === null || value === void 0 ? void 0 : value.indexOf('[CDATA[')) === 0) {
+                if (settings.preserve_cdata && value?.indexOf('[CDATA[') === 0) {
                     node.name = '#cdata';
                     node.type = 4;
                     node.value = dom.decode(value.replace(/^\[CDATA\[|\]\]$/g, ''));
-                }
-                else if ((value === null || value === void 0 ? void 0 : value.indexOf('mce:protected ')) === 0) {
-                    node.name = '#text';
-                    node.type = 3;
-                    node.raw = true;
-                    node.value = unescape(value).substr(14);
                 }
             }
         });
@@ -23112,7 +25631,7 @@
      */
     const trimTrailingBr = (rootNode) => {
         const isBr = (node) => {
-            return (node === null || node === void 0 ? void 0 : node.name) === 'br';
+            return node?.name === 'br';
         };
         const brNode1 = rootNode.lastChild;
         if (isBr(brNode1)) {
@@ -23214,12 +25733,21 @@
         const schema = editor && editor.schema ? editor.schema : Schema(defaultedSettings);
         const htmlParser = DomParser(defaultedSettings, schema);
         register$3(htmlParser, defaultedSettings, dom);
-        const serialize = (node, parserArgs = {}) => {
-            const args = { format: 'html', ...parserArgs };
-            const targetNode = process$1(editor, node, args);
-            const html = getHtmlFromNode(dom, targetNode, args);
-            const rootNode = parseHtml(htmlParser, html, args);
-            return args.format === 'tree' ? rootNode : toHtml(editor, defaultedSettings, schema, rootNode, args);
+        const serialize = (node, domSerializerArgs = {}) => {
+            const { indent, entity_encoding, ...rest } = domSerializerArgs;
+            const parserArgs = { format: 'html', ...rest };
+            const targetNode = process$1(editor, node, parserArgs);
+            const html = getHtmlFromNode(dom, targetNode, parserArgs);
+            const rootNode = parseHtml(htmlParser, html, parserArgs);
+            if (parserArgs.format === 'tree') {
+                return rootNode;
+            }
+            const serializerSettings = {
+                ...defaultedSettings,
+                ...(isNonNullable(indent) ? { indent } : {}),
+                ...(isNonNullable(entity_encoding) ? { entity_encoding } : {}),
+            };
+            return toHtml(editor, serializerSettings, schema, rootNode, parserArgs);
         };
         return {
             schema,
@@ -23383,104 +25911,15 @@
     });
     const setContent = (editor, content, args = {}) => {
         const defaultedArgs = setupArgs(args, content);
-        return preProcessSetContent(editor, defaultedArgs).map((updatedArgs) => {
-            const result = setContent$2(editor, updatedArgs.content, updatedArgs);
+        preProcessSetContent(editor, defaultedArgs).each((updatedArgs) => {
+            const result = setContent$1(editor, updatedArgs.content, updatedArgs);
             postProcessSetContent(editor, result.html, updatedArgs);
-            return result.content;
-        }).getOr(content);
+        });
     };
 
-    const removedOptions = ('autoresize_on_init,content_editable_state,padd_empty_with_br,block_elements,' +
-        'boolean_attributes,editor_deselector,editor_selector,elements,file_browser_callback_types,filepicker_validator_handler,' +
-        'force_hex_style_colors,force_p_newlines,gecko_spellcheck,images_dataimg_filter,media_scripts,mode,move_caret_before_on_enter_elements,' +
-        'non_empty_elements,self_closing_elements,short_ended_elements,special,spellchecker_select_languages,spellchecker_whitelist,' +
-        'tab_focus,tabfocus_elements,table_responsive_width,text_block_elements,text_inline_elements,toolbar_drawer,types,validate,whitespace_elements,' +
-        'paste_enable_default_filters,paste_filter_drop,paste_word_valid_elements,paste_retain_style_properties,paste_convert_word_fake_lists,' +
-        'template_cdate_classes,template_mdate_classes,template_selected_content_classes,template_preview_replace_values,template_replace_values,templates,template_cdate_format,template_mdate_format').split(',');
-    // const deprecatedOptions: string[] = ('').split(',');
-    const deprecatedOptions = [];
-    const removedPlugins = 'bbcode,colorpicker,contextmenu,fullpage,legacyoutput,spellchecker,template,textcolor,rtc'.split(',');
-    const deprecatedPlugins = [
-        {
-            name: 'export',
-            replacedWith: 'Export to PDF'
-        },
-    ];
-    const getMatchingOptions = (options, searchingFor) => {
-        const settingNames = filter$5(searchingFor, (setting) => has$2(options, setting));
-        return sort(settingNames);
-    };
-    const getRemovedOptions = (options) => {
-        const settingNames = getMatchingOptions(options, removedOptions);
-        // Forced root block is a special case whereby only the empty/false value is deprecated
-        const forcedRootBlock = options.forced_root_block;
-        // Note: This cast is required for old configurations as forced root block used to allow a boolean
-        if (forcedRootBlock === false || forcedRootBlock === '') {
-            settingNames.push('forced_root_block (false only)');
-        }
-        return sort(settingNames);
-    };
-    const getDeprecatedOptions = (options) => getMatchingOptions(options, deprecatedOptions);
-    const getMatchingPlugins = (options, searchingFor) => {
-        const plugins = Tools.makeMap(options.plugins, ' ');
-        const hasPlugin = (plugin) => has$2(plugins, plugin);
-        const pluginNames = filter$5(searchingFor, hasPlugin);
-        return sort(pluginNames);
-    };
-    const getRemovedPlugins = (options) => getMatchingPlugins(options, removedPlugins);
-    const getDeprecatedPlugins = (options) => getMatchingPlugins(options, deprecatedPlugins.map((entry) => entry.name));
-    const logRemovedWarnings = (rawOptions, normalizedOptions) => {
-        // Note: Ensure we use the original user settings, not the final when logging
-        const removedOptions = getRemovedOptions(rawOptions);
-        const removedPlugins = getRemovedPlugins(normalizedOptions);
-        const hasRemovedPlugins = removedPlugins.length > 0;
-        const hasRemovedOptions = removedOptions.length > 0;
-        const isLegacyMobileTheme = normalizedOptions.theme === 'mobile';
-        if (hasRemovedPlugins || hasRemovedOptions || isLegacyMobileTheme) {
-            const listJoiner = '\n- ';
-            const themesMessage = isLegacyMobileTheme ? `\n\nThemes:${listJoiner}mobile` : '';
-            const pluginsMessage = hasRemovedPlugins ? `\n\nPlugins:${listJoiner}${removedPlugins.join(listJoiner)}` : '';
-            const optionsMessage = hasRemovedOptions ? `\n\nOptions:${listJoiner}${removedOptions.join(listJoiner)}` : '';
-            // eslint-disable-next-line no-console
-            console.warn('The following deprecated features are currently enabled and have been removed in TinyMCE 7.0. These features will no longer work and should be removed from the TinyMCE configuration. ' +
-                'See https://www.tiny.cloud/docs/tinymce/7/migration-from-6x/ for more information.' +
-                themesMessage +
-                pluginsMessage +
-                optionsMessage);
-        }
-    };
-    const getPluginDescription = (name) => find$2(deprecatedPlugins, (entry) => entry.name === name).fold(() => name, (entry) => {
-        if (entry.replacedWith) {
-            return `${name}, replaced by ${entry.replacedWith}`;
-        }
-        else {
-            return name;
-        }
-    });
-    const logDeprecatedWarnings = (rawOptions, normalizedOptions) => {
-        // Note: Ensure we use the original user settings, not the final when logging
-        const deprecatedOptions = getDeprecatedOptions(rawOptions);
-        const deprecatedPlugins = getDeprecatedPlugins(normalizedOptions);
-        const hasDeprecatedPlugins = deprecatedPlugins.length > 0;
-        const hasDeprecatedOptions = deprecatedOptions.length > 0;
-        if (hasDeprecatedPlugins || hasDeprecatedOptions) {
-            const listJoiner = '\n- ';
-            const pluginsMessage = hasDeprecatedPlugins ? `\n\nPlugins:${listJoiner}${deprecatedPlugins.map(getPluginDescription).join(listJoiner)}` : '';
-            const optionsMessage = hasDeprecatedOptions ? `\n\nOptions:${listJoiner}${deprecatedOptions.join(listJoiner)}` : '';
-            // eslint-disable-next-line no-console
-            console.warn('The following deprecated features are currently enabled but will be removed soon.' +
-                pluginsMessage +
-                optionsMessage);
-        }
-    };
-    const logWarnings = (rawOptions, normalizedOptions) => {
-        logRemovedWarnings(rawOptions, normalizedOptions);
-        logDeprecatedWarnings(rawOptions, normalizedOptions);
-    };
-
-    const DOM$8 = DOMUtils.DOM;
+    const DOM$a = DOMUtils.DOM;
     const restoreOriginalStyles = (editor) => {
-        DOM$8.setStyle(editor.id, 'display', editor.orgDisplay);
+        DOM$a.setStyle(editor.id, 'display', editor.orgDisplay);
     };
     const safeDestroy = (x) => Optional.from(x).each((x) => x.destroy());
     const clearDomReferences = (editor) => {
@@ -23501,7 +25940,7 @@
                 form.submit = form._mceOldSubmit;
                 delete form._mceOldSubmit;
             }
-            DOM$8.unbind(form, 'submit reset', editor.formEventDelegate);
+            DOM$a.unbind(form, 'submit reset', editor.formEventDelegate);
         }
     };
     const remove$1 = (editor) => {
@@ -23515,8 +25954,8 @@
             editor.removed = true;
             editor.unbindAllNativeEvents();
             // Remove any hidden input
-            if (editor.hasHiddenInput && isNonNullable(element === null || element === void 0 ? void 0 : element.nextSibling)) {
-                DOM$8.remove(element.nextSibling);
+            if (editor.hasHiddenInput && isNonNullable(element?.nextSibling)) {
+                DOM$a.remove(element.nextSibling);
             }
             fireRemove(editor);
             editor.editorManager.remove(editor);
@@ -23524,7 +25963,7 @@
                 restoreOriginalStyles(editor);
             }
             fireDetach(editor);
-            DOM$8.remove(editor.getContainer());
+            DOM$a.remove(editor.getContainer());
             safeDestroy(_selectionOverrides);
             safeDestroy(editorUpload);
             editor.destroy();
@@ -23583,7 +26022,7 @@
         const rawElm = elm.dom;
         return rawElm[propName];
     };
-    const getComputedSizeProp = (propName, elm) => parseInt(get$7(elm, propName), 10);
+    const getComputedSizeProp = (propName, elm) => parseInt(get$8(elm, propName), 10);
     const getClientWidth = curry(getProp, 'clientWidth');
     const getClientHeight = curry(getProp, 'clientHeight');
     const getMarginTop = curry(getComputedSizeProp, 'margin-top');
@@ -23723,9 +26162,8 @@
                 });
             });
             editor.on('keydown', (e) => {
-                var _a;
                 // TODO: TINY-11429 Remove this once we remove the use of keycodes
-                const isF12 = ((_a = e.key) === null || _a === void 0 ? void 0 : _a.toLowerCase()) === 'f12' || e.keyCode === 123;
+                const isF12 = e.key?.toLowerCase() === 'f12' || e.keyCode === 123;
                 if (e.altKey && isF12) {
                     e.preventDefault();
                     getTopNotification()
@@ -23742,7 +26180,7 @@
              * @method open
              * @param {Object} args A <code>name: value</code> collection containing settings such as: <code>timeout</code>, <code>type</code>, and message (<code>text</code>).
              * <br /><br />
-             * For information on the available settings, see: <a href="https://www.tiny.cloud/docs/tinymce/7/creating-custom-notifications/">Create custom notifications</a>.
+             * For information on the available settings, see: <a href="https://www.tiny.cloud/docs/tinymce/8/creating-custom-notifications/">Create custom notifications</a>.
              */
             open,
             /**
@@ -23799,18 +26237,21 @@
                 dialog
             });
         };
-        const addDialog = (dialog) => {
-            dialogs.push(dialog);
+        const addDialog = (dialog, triggerElement) => {
+            dialogs.push({ instanceApi: dialog, triggerElement });
             fireOpenEvent(dialog);
         };
         const closeDialog = (dialog) => {
             fireCloseEvent(dialog);
-            dialogs = filter$5(dialogs, (otherDialog) => {
-                return otherDialog !== dialog;
-            });
+            const dialogTriggerElement = findMap(dialogs, ({ instanceApi, triggerElement }) => instanceApi === dialog ? triggerElement : Optional.none());
+            dialogs = filter$5(dialogs, ({ instanceApi }) => instanceApi !== dialog);
             // Move focus back to editor when the last window is closed
             if (dialogs.length === 0) {
                 editor.focus();
+            }
+            else {
+                // Move focus to the element that was active before the dialog was opened
+                dialogTriggerElement.filter(inBody).each(focus$1);
             }
         };
         const getTopDialog = () => {
@@ -23819,9 +26260,10 @@
         const storeSelectionAndOpenDialog = (openDialog) => {
             editor.editorManager.setActive(editor);
             store(editor);
+            const activeEl = active();
             editor.ui.show();
             const dialog = openDialog();
-            addDialog(dialog);
+            addDialog(dialog, activeEl);
             return dialog;
         };
         const open = (args, params) => {
@@ -23830,22 +26272,37 @@
         const openUrl = (args) => {
             return storeSelectionAndOpenDialog(() => getImplementation().openUrl(args, closeDialog));
         };
+        const restoreFocus = (activeEl) => {
+            if (dialogs.length !== 0) {
+                // If there are some dialogs, the confirm/alert was probably triggered from the dialog
+                // Move focus to the element that was active before the confirm/alert was opened
+                activeEl.each((el) => focus$1(el));
+            }
+        };
         const alert = (message, callback, scope) => {
+            const activeEl = active();
             const windowManagerImpl = getImplementation();
-            windowManagerImpl.alert(message, funcBind(scope ? scope : windowManagerImpl, callback));
+            windowManagerImpl.alert(message, funcBind(scope ? scope : windowManagerImpl, () => {
+                restoreFocus(activeEl);
+                callback?.();
+            }));
         };
         const confirm = (message, callback, scope) => {
+            const activeEl = active();
             const windowManagerImpl = getImplementation();
-            windowManagerImpl.confirm(message, funcBind(scope ? scope : windowManagerImpl, callback));
+            windowManagerImpl.confirm(message, funcBind(scope ? scope : windowManagerImpl, (state) => {
+                restoreFocus(activeEl);
+                callback?.(state);
+            }));
         };
         const close = () => {
-            getTopDialog().each((dialog) => {
+            getTopDialog().each(({ instanceApi: dialog }) => {
                 getImplementation().close(dialog);
                 closeDialog(dialog);
             });
         };
         editor.on('remove', () => {
-            each$e(dialogs, (dialog) => {
+            each$e(dialogs, ({ instanceApi: dialog }) => {
                 getImplementation().close(dialog);
             });
         });
@@ -23854,8 +26311,8 @@
              * Opens a new window.
              *
              * @method open
-             * @param {Object} config For information on the available options, see: <a href="https://www.tiny.cloud/docs/tinymce/7/dialog-configuration/#options">Dialog - Configuration options</a>.
-             * @param {Object} params (Optional) For information on the available options, see: <a href="https://www.tiny.cloud/docs/tinymce/7/dialog-configuration/#configuration-parameters">Dialog - Configuration parameters</a>.
+             * @param {Object} config For information on the available options, see: <a href="https://www.tiny.cloud/docs/tinymce/8/dialog-configuration/#options">Dialog - Configuration options</a>.
+             * @param {Object} params (Optional) For information on the available options, see: <a href="https://www.tiny.cloud/docs/tinymce/8/dialog-configuration/#configuration-parameters">Dialog - Configuration parameters</a>.
              * @returns {WindowManager.DialogInstanceApi} A new dialog instance.
              */
             open,
@@ -23863,7 +26320,7 @@
              * Opens a new window for the specified url.
              *
              * @method openUrl
-             * @param {Object} config For information on the available options, see: <a href="https://www.tiny.cloud/docs/tinymce/7/urldialog/#configuration">URL dialog - Configuration</a>.
+             * @param {Object} config For information on the available options, see: <a href="https://www.tiny.cloud/docs/tinymce/8/urldialog/#configuration">URL dialog - Configuration</a>.
              * @returns {WindowManager.UrlDialogInstanceApi} A new URL dialog instance.
              */
             openUrl,
@@ -23905,7 +26362,7 @@
         };
     };
 
-    const displayNotification = (editor, message) => {
+    const displayNotification$1 = (editor, message) => {
         editor.notificationManager.open({
             type: 'error',
             text: message
@@ -23913,11 +26370,11 @@
     };
     const displayError = (editor, message) => {
         if (editor._skinLoaded) {
-            displayNotification(editor, message);
+            displayNotification$1(editor, message);
         }
         else {
             editor.on('SkinLoaded', () => {
-                displayNotification(editor, message);
+                displayNotification$1(editor, message);
             });
         }
     };
@@ -23947,6 +26404,12 @@
     const modelLoadError = (editor, url, name) => {
         logError(editor, 'ModelLoadError', createLoadError('model', url, name));
     };
+    const licenseKeyManagerLoadError = (editor, url) => {
+        logError(editor, 'LicenseKeyManagerLoadError', createLoadError('license key manager', url));
+    };
+    const componentLoadError = (editor, url) => {
+        logError(editor, 'ComponentLoadError', createLoadError('component', url));
+    };
     const pluginInitError = (editor, name, err) => {
         const message = I18n.translate(['Failed to initialize plugin: {0}', name]);
         fireError(editor, 'PluginLoadError', { message });
@@ -23965,6 +26428,277 @@
         }
     };
 
+    // Map to track which editors have already been processed and disabled
+    const processedEditors = new WeakMap();
+    const forceDisable = (editor) => {
+        // Check if we've already disabled the editor
+        if (processedEditors.has(editor)) {
+            return;
+        }
+        // Mark this editor as processed
+        processedEditors.set(editor, true);
+        const switchModeListener = () => {
+            editor.on('SwitchMode', (e) => {
+                const { mode } = e;
+                if (mode !== 'readonly') {
+                    editor.mode.set('readonly');
+                }
+            });
+        };
+        const disabledStateChangeListener = () => {
+            editor.on('DisabledStateChange', (e) => {
+                const { state } = e;
+                if (!state) {
+                    e.preventDefault();
+                }
+            }, true);
+        };
+        if (editor.initialized) {
+            // Set readonly before setting disabled as disabling editor prevents mode from being changed
+            if (!editor.removed) {
+                editor.mode.set('readonly');
+            }
+            editor.options.set('disabled', true);
+        }
+        else {
+            editor.on('init', () => {
+                // Set readonly before setting disabled as disabling editor prevents mode from being changed
+                if (!editor.removed) {
+                    editor.mode.set('readonly');
+                }
+                editor.options.set('disabled', true);
+            });
+        }
+        disabledStateChangeListener();
+        switchModeListener();
+    };
+
+    /* eslint-disable no-console */
+    const displayNotification = (editor, messageData) => {
+        const { type, message } = messageData;
+        editor.notificationManager.open({
+            type,
+            text: message
+        });
+    };
+    const getConsoleFn = (type) => {
+        switch (type) {
+            case 'error':
+                return console.error;
+            case 'info':
+                return console.info;
+            case 'warn':
+                return console.warn;
+            case 'log':
+            default:
+                return console.log;
+        }
+    };
+    const displayConsoleMessage = (messageData) => {
+        const consoleFn = getConsoleFn(messageData.type);
+        consoleFn(messageData.message);
+    };
+    const reportMessage = (editor, message) => {
+        const { console, editor: editorUi } = message;
+        if (isNonNullable(editorUi)) {
+            if (editor._skinLoaded) {
+                displayNotification(editor, editorUi);
+            }
+            else {
+                editor.on('SkinLoaded', () => {
+                    displayNotification(editor, editorUi);
+                });
+            }
+        }
+        if (isNonNullable(console)) {
+            displayConsoleMessage(console);
+        }
+    };
+
+    const DOCS_URL = 'https://www.tiny.cloud/docs/tinymce/latest/license-key/';
+    const DOCS_URL_MESSAGE = `Read more: ${DOCS_URL}`;
+    const PROVIDE_LICENSE_KEY_MESSAGE = `Make sure to provide a valid license key or add license_key: 'gpl' to the init config to agree to the open source license terms.`;
+    const reportNoKeyError = (editor) => {
+        const baseMessage = 'The editor is disabled because a TinyMCE license key has not been provided.';
+        reportMessage(editor, {
+            console: {
+                type: 'error',
+                message: [
+                    `${baseMessage}`,
+                    PROVIDE_LICENSE_KEY_MESSAGE,
+                    DOCS_URL_MESSAGE
+                ].join(' ')
+            },
+            editor: {
+                type: 'warning',
+                message: `${baseMessage}`
+            }
+        });
+    };
+    const reportLoadError = (editor, onlineStatus) => {
+        const key = `${onlineStatus === 'online' ? 'API' : 'license'} key`;
+        const baseMessage = `The editor is disabled because the TinyMCE ${key} could not be validated.`;
+        reportMessage(editor, {
+            console: {
+                type: 'error',
+                message: [
+                    `${baseMessage}`,
+                    `The TinyMCE Commercial License Key Manager plugin is required for the provided ${key} to be validated but could not be loaded.`,
+                    DOCS_URL_MESSAGE
+                ].join(' ')
+            },
+            editor: {
+                type: 'warning',
+                message: `${baseMessage}`
+            }
+        });
+    };
+    const reportInvalidPlugin = (editor, pluginCode, hasShownPluginNotification) => {
+        const baseMessage = `The "${pluginCode}" plugin requires a valid TinyMCE license key.`;
+        reportMessage(editor, {
+            console: {
+                type: 'error',
+                message: [
+                    `${baseMessage}`,
+                    DOCS_URL_MESSAGE
+                ].join(' ')
+            },
+            ...hasShownPluginNotification ? {} : {
+                editor: {
+                    type: 'warning',
+                    message: `One or more premium plugins are disabled due to license key restrictions.`
+                }
+            }
+        });
+    };
+
+    const PLUGIN_CODE$1 = 'licensekeymanager';
+    const getOnlineStatus = (editor) => {
+        const hasApiKey = isString(getApiKey(editor));
+        return hasApiKey ? 'online' : 'offline';
+    };
+    const getLicenseKeyType = (editor) => {
+        const licenseKey = getLicenseKey(editor)?.toLowerCase();
+        if (licenseKey === 'gpl') {
+            return 'gpl';
+        }
+        else if (isNullable(licenseKey)) {
+            return 'no_key';
+        }
+        else {
+            return 'non_gpl';
+        }
+    };
+    const determineStrategy = (editor) => {
+        const onlineStatus = getOnlineStatus(editor);
+        const licenseKeyType = getLicenseKeyType(editor);
+        const forcePlugin = new Set([
+            ...getPlugins(editor),
+            ...keys(getExternalPlugins$1(editor)),
+        ]).has(PLUGIN_CODE$1);
+        if (licenseKeyType !== 'gpl' || onlineStatus === 'online' || forcePlugin) {
+            return {
+                type: 'use_plugin',
+                onlineStatus,
+                licenseKeyType,
+                forcePlugin
+            };
+        }
+        else {
+            return {
+                type: 'use_gpl',
+                onlineStatus,
+                licenseKeyType,
+                forcePlugin
+            };
+        }
+    };
+
+    const createFallbackLicenseKeyManager = (canValidate) => (editor) => {
+        let hasShownPluginNotification = false;
+        return {
+            validate: (data) => {
+                const { plugin } = data;
+                const hasPlugin = isString(plugin);
+                // Premium plugins are not allowed
+                if (hasPlugin) {
+                    reportInvalidPlugin(editor, plugin, hasShownPluginNotification);
+                    hasShownPluginNotification = true;
+                }
+                return Promise.resolve(canValidate && !hasPlugin);
+            },
+        };
+    };
+    const NoLicenseKeyManager = createFallbackLicenseKeyManager(false);
+    const GplLicenseKeyManager = createFallbackLicenseKeyManager(true);
+    const ADDON_KEY = 'manager';
+    const PLUGIN_CODE = PLUGIN_CODE$1;
+    const setup$y = () => {
+        const addOnManager = AddOnManager();
+        const add = (addOn) => {
+            addOnManager.add(ADDON_KEY, addOn);
+        };
+        const load = (editor, suffix) => {
+            const strategy = determineStrategy(editor);
+            if (strategy.type === 'use_plugin') {
+                const externalUrl = get$b(getExternalPlugins$1(editor), PLUGIN_CODE).map(trim$4).filter(isNotEmpty);
+                const url = externalUrl.getOr(`plugins/${PLUGIN_CODE}/plugin${suffix}.js`);
+                addOnManager.load(ADDON_KEY, url).catch(() => {
+                    licenseKeyManagerLoadError(editor, url);
+                });
+            }
+        };
+        const init = (editor) => {
+            const setLicenseKeyManager = (licenseKeyManager) => {
+                Object.defineProperty(editor, 'licenseKeyManager', {
+                    value: licenseKeyManager,
+                    writable: false,
+                    configurable: false,
+                    enumerable: true,
+                });
+            };
+            const strategy = determineStrategy(editor);
+            const LicenseKeyManager = addOnManager.get(ADDON_KEY);
+            // Use plugin if it is already loaded as it can handle all license key types
+            if (isNonNullable(LicenseKeyManager)) {
+                const licenseKeyManagerApi = LicenseKeyManager(editor, addOnManager.urls[ADDON_KEY]);
+                setLicenseKeyManager(licenseKeyManagerApi);
+            }
+            else {
+                switch (strategy.type) {
+                    case 'use_gpl': {
+                        setLicenseKeyManager(GplLicenseKeyManager(editor));
+                        break;
+                    }
+                    case 'use_plugin': {
+                        // We know the plugin hasn't loaded and it is required
+                        forceDisable(editor);
+                        setLicenseKeyManager(NoLicenseKeyManager(editor));
+                        if (strategy.onlineStatus === 'offline' && strategy.licenseKeyType === 'no_key') {
+                            reportNoKeyError(editor);
+                        }
+                        else {
+                            reportLoadError(editor, strategy.onlineStatus);
+                        }
+                        break;
+                    }
+                }
+            }
+            // Validation of the license key is done asynchronously and does
+            // not block initialization of the editor
+            // The validate function is expected to set the editor to the correct
+            // state depending on if the license key is valid or not
+            // eslint-disable-next-line @typescript-eslint/no-floating-promises
+            editor.licenseKeyManager.validate({});
+        };
+        return {
+            load,
+            add,
+            init
+        };
+    };
+    const LicenseKeyManagerLoader = setup$y();
+
     const removeFakeSelection = (editor) => {
         Optional.from(editor.selection.getNode()).each((elm) => {
             elm.removeAttribute('data-mce-selected');
@@ -23976,7 +26710,7 @@
             // See: https://developer.mozilla.org/en-US/docs/Web/API/Document/execCommand#Parameters
             editor.getDoc().execCommand(cmd, false, String(state));
         }
-        catch (_a) {
+        catch {
             // Ignore
         }
     };
@@ -24008,7 +26742,7 @@
         const body = SugarElement.fromDom(editor.getBody());
         toggleClass(body, 'mce-content-readonly', false);
         if (editor.hasEditableRoot()) {
-            set(body, true);
+            set$1(body, true);
         }
         setCommonEditorCommands(editor, false);
         if (hasEditorOrUiFocus(editor)) {
@@ -24022,27 +26756,75 @@
     const internalContentEditableAttr = 'data-mce-contenteditable';
     const switchOffContentEditableTrue = (elm) => {
         each$e(descendants(elm, '*[contenteditable="true"]'), (elm) => {
-            set$4(elm, internalContentEditableAttr, 'true');
-            set(elm, false);
+            set$5(elm, internalContentEditableAttr, 'true');
+            set$1(elm, false);
         });
     };
     const switchOnContentEditableTrue = (elm) => {
         each$e(descendants(elm, `*[${internalContentEditableAttr}="true"]`), (elm) => {
             remove$9(elm, internalContentEditableAttr);
-            set(elm, true);
+            set$1(elm, true);
         });
+    };
+    const internalTabindexAttr = 'data-mce-tabindex';
+    const getTabStop = (editor) => Optional.from(editor.inline ? editor.getBody() : editor.iframeElement).map(SugarElement.fromDom);
+    const removeFromTabOrder = (editor) => {
+        getTabStop(editor).each((elm) => {
+            const tabindex = getOpt(elm, 'tabindex');
+            if (tabindex.exists((value) => value === '-1')) {
+                return;
+            }
+            // A non-editable inline body is only focusable through its tabindex, and -1 would still let a click focus it
+            if (editor.inline) {
+                tabindex.each((value) => {
+                    set$5(elm, internalTabindexAttr, value);
+                    remove$9(elm, 'tabindex');
+                });
+            }
+            else {
+                // An empty backup records that the iframe had no tabindex
+                set$5(elm, internalTabindexAttr, tabindex.getOr(''));
+                set$5(elm, 'tabindex', -1);
+            }
+        });
+    };
+    const restoreTabOrder = (editor) => {
+        getTabStop(editor).each((elm) => {
+            getOpt(elm, internalTabindexAttr).each((backup) => {
+                if (backup === '') {
+                    remove$9(elm, 'tabindex');
+                }
+                else {
+                    set$5(elm, 'tabindex', backup);
+                }
+                remove$9(elm, internalTabindexAttr);
+            });
+        });
+    };
+    const setAriaDisabled = (body, state) => {
+        if (get$a(body, 'role') === 'textbox') {
+            if (state) {
+                set$5(body, 'aria-disabled', 'true');
+            }
+            else {
+                remove$9(body, 'aria-disabled');
+            }
+        }
     };
     const toggleDisabled = (editor, state) => {
         const body = SugarElement.fromDom(editor.getBody());
         if (state) {
             disableEditor(editor);
-            set(body, false);
+            set$1(body, false);
             switchOffContentEditableTrue(body);
+            removeFromTabOrder(editor);
         }
         else {
+            restoreTabOrder(editor);
             switchOnContentEditableTrue(body);
             enableEditor(editor);
         }
+        setAriaDisabled(body, state);
     };
     const registerDisabledContentFilters = (editor) => {
         if (editor.serializer) {
@@ -24077,7 +26859,18 @@
     const isAllowedEventInDisabledMode = (e) => contains$2(allowedEvents, e.type);
     const getAnchorHrefOpt = (editor, elm) => {
         const isRoot = (elm) => eq(elm, SugarElement.fromDom(editor.getBody()));
-        return closest$3(elm, 'a', isRoot).bind((a) => getOpt(a, 'href'));
+        return closest$4(elm, 'a', isRoot).bind((a) => getOpt(a, 'href'));
+    };
+    const hasAccordion = (editor, elm) => {
+        const isRoot = (elm) => eq(elm, SugarElement.fromDom(editor.getBody()));
+        return closest$2(elm, 'details', isRoot);
+    };
+    const openEnclosingDetails = (editor, target) => {
+        each$e(editor.dom.getParents(target.parentNode, 'details', editor.getBody()), (details) => {
+            if (!details.querySelector(':scope > summary')?.contains(target)) {
+                details.setAttribute('open', 'open');
+            }
+        });
     };
     const processDisabledEvents = (editor, e) => {
         /*
@@ -24088,11 +26881,17 @@
         */
         if (isClickEvent(e) && !VK.metaKeyPressed(e)) {
             const elm = SugarElement.fromDom(e.target);
-            getAnchorHrefOpt(editor, elm).each((href) => {
+            getAnchorHrefOpt(editor, elm).fold(() => {
+                if (hasAccordion(editor, elm)) {
+                    e.preventDefault();
+                }
+            }, (href) => {
                 e.preventDefault();
                 if (/^#/.test(href)) {
-                    const targetEl = editor.dom.select(`${href},[name="${removeLeading(href, '#')}"]`);
+                    const id = removeLeading(href, '#');
+                    const targetEl = editor.dom.select(`[id="${id}"],[name="${id}"]`);
                     if (targetEl.length) {
+                        openEnclosingDetails(editor, targetEl[0]);
                         editor.selection.scrollIntoView(targetEl[0], true);
                     }
                 }
@@ -24124,8 +26923,8 @@
     };
 
     const isContentCssSkinName = (url) => /^[a-z0-9\-]+$/i.test(url);
-    const toContentSkinResourceName = (url) => 'content/' + url + '/content.css';
-    const isBundledCssSkinName = (url) => tinymce.Resource.has(toContentSkinResourceName(url));
+    const toContentSkinResourceName = (name) => 'content/' + name + '/content.css';
+    const isBundledCssSkinName = (name) => tinymce.Resource.has(toContentSkinResourceName(name));
     const getContentCssUrls = (editor) => {
         return transformToUrls(editor, getContentCss(editor));
     };
@@ -24138,7 +26937,7 @@
         const contentCssFile = `content${suffix}.css`;
         return map$3(cssLinks, (url) => {
             if (isBundledCssSkinName(url)) {
-                return url;
+                return toContentSkinResourceName(url);
             }
             else if (isContentCssSkinName(url) && !editor.inline) {
                 return `${skinUrl}/${url}/${contentCssFile}`;
@@ -24326,7 +27125,7 @@
             }
         };
         const toBlobInfo = (o) => {
-            if (!o.blob || !o.base64) {
+            if (isNullable(o.blob) || isNullable(o.base64) || (o.base64 === '' && !o.allowEmptyFile)) {
                 throw new Error('blob and base64 representations of the image are required for BlobInfo to be created');
             }
             const id = o.id || uuid('blobid');
@@ -24445,8 +27244,9 @@
                             progress = noop; // Once it's closed it's closed
                         }
                     };
-                    const success = (url) => {
+                    const success = (data) => {
                         closeNotification();
+                        const url = isString(data) ? data : data.url;
                         uploadStatus.markUploaded(blobInfo.blobUri(), url);
                         resolvePending(blobInfo.blobUri(), handlerSuccess(blobInfo, url));
                         resolve(handlerSuccess(blobInfo, url));
@@ -24800,7 +27600,7 @@
                     preview: 'font-family font-size'
                 },
                 {
-                    selector: '.mce-preview-object,[data-ephox-embed-iri]',
+                    selector: '.mce-preview-object,[data-ephox-embed-iri],.tiny-pageembed',
                     ceFalseOverride: true,
                     styles: {
                         float: 'left'
@@ -24852,7 +27652,7 @@
                     preview: 'font-family font-size'
                 },
                 {
-                    selector: '.mce-preview-object',
+                    selector: '.mce-preview-object,.tiny-pageembed',
                     ceFalseOverride: true,
                     styles: {
                         display: 'table', // Needs to be `table` to properly render while editing
@@ -24916,7 +27716,7 @@
                     preview: 'font-family font-size'
                 },
                 {
-                    selector: '.mce-preview-object,[data-ephox-embed-iri]',
+                    selector: '.mce-preview-object,[data-ephox-embed-iri],.tiny-pageembed',
                     ceFalseOverride: true,
                     styles: {
                         float: 'right'
@@ -24958,7 +27758,7 @@
             hilitecolor: { inline: 'span', styles: { backgroundColor: '%value' }, links: true, remove_similar: true, clear_child_styles: true },
             fontname: { inline: 'span', toggle: false, styles: { fontFamily: '%value' }, clear_child_styles: true },
             fontsize: { inline: 'span', toggle: false, styles: { fontSize: '%value' }, clear_child_styles: true },
-            lineheight: { selector: 'h1,h2,h3,h4,h5,h6,p,li,td,th,div', styles: { lineHeight: '%value' } },
+            lineheight: { selector: 'h1,h2,h3,h4,h5,h6,p,li,td,th,div', styles: { lineHeight: '%value' }, remove_similar: true },
             fontsize_class: { inline: 'span', attributes: { class: '%value' } },
             blockquote: { block: 'blockquote', wrapper: true, remove: 'all' },
             subscript: { inline: 'sub' },
@@ -24968,7 +27768,7 @@
             link: {
                 inline: 'a', selector: 'a', remove: 'all', split: true, deep: true,
                 onmatch: (node, _fmt, _itemName) => {
-                    return isElement$6(node) && node.hasAttribute('href');
+                    return isElement$7(node) && node.hasAttribute('href');
                 },
                 onformat: (elm, _fmt, vars) => {
                     Tools.each(vars, (value, key) => {
@@ -24982,7 +27782,7 @@
                 remove_similar: true,
                 attributes: {
                     'lang': '%value',
-                    'data-mce-lang': (vars) => { var _a; return (_a = vars === null || vars === void 0 ? void 0 : vars.customValue) !== null && _a !== void 0 ? _a : null; }
+                    'data-mce-lang': (vars) => vars?.customValue ?? null
                 }
             },
             removeformat: [
@@ -25131,7 +27931,7 @@
         };
         const getRequiredParent = (elm, candidate) => {
             const elmRule = schema.getElementRule(elm.nodeName.toLowerCase());
-            const parentsRequired = elmRule === null || elmRule === void 0 ? void 0 : elmRule.parentsRequired;
+            const parentsRequired = elmRule?.parentsRequired;
             if (parentsRequired && parentsRequired.length) {
                 return candidate && contains$2(parentsRequired, candidate) ? candidate : parentsRequired[0];
             }
@@ -25250,7 +28050,7 @@
             return isString(val) ? val.replace(/%(\w+)/g, '') : '';
         };
         const getComputedStyle = (name, elm) => {
-            return dom.getStyle(elm !== null && elm !== void 0 ? elm : editor.getBody(), name, true);
+            return dom.getStyle(elm ?? editor.getBody(), name, true);
         };
         // Create block/inline element to use for preview
         if (isString(format)) {
@@ -25308,7 +28108,7 @@
         });
         editor.dispatch('PreviewFormats');
         // Add the previewElm outside the visual area
-        dom.setStyles(previewFrag, { position: 'absolute', left: -0xFFFF });
+        dom.setStyles(previewFrag, { position: 'absolute', left: -65535 });
         editor.getBody().appendChild(previewFrag);
         // Get parent container font size so we can compute px values out of em/% for older IE:s
         const rawParentFontSize = getComputedStyle('fontSize');
@@ -25353,7 +28153,7 @@
         return previewCss;
     };
 
-    const setup$s = (editor) => {
+    const setup$x = (editor) => {
         // Add some inline shortcuts
         editor.addShortcut('meta+b', '', 'Bold');
         editor.addShortcut('meta+i', '', 'Italic');
@@ -25370,10 +28170,10 @@
     const Formatter = (editor) => {
         const formats = FormatRegistry(editor);
         const formatChangeState = Cell({});
-        setup$s(editor);
-        setup$v(editor);
+        setup$x(editor);
+        setup$B(editor);
         if (!isRtc(editor)) {
-            setup$u(formatChangeState, editor);
+            setup$A(formatChangeState, editor);
         }
         return {
             /**
@@ -25571,7 +28371,7 @@
                 editor.nodeChanged();
             }
             // Fire a TypingUndo event on the first character entered
-            if (isFirstTypedCharacter.get() && undoManager.typing && !isEq$1(createFromEditor(editor), undoManager.data[0])) {
+            if (isFirstTypedCharacter.get() && undoManager.typing && !isEq$1(editor.readonly, createFromEditor(editor), undoManager.data[0])) {
                 if (!editor.isDirty()) {
                     editor.setDirty(true);
                 }
@@ -25603,8 +28403,8 @@
                 isFirstTypedCharacter.set(true);
                 return;
             }
-            const hasOnlyMetaOrCtrlModifier = Env.os.isMacOS() ? e.metaKey : e.ctrlKey && !e.altKey;
-            if (hasOnlyMetaOrCtrlModifier) {
+            const hasMetaOrCtrlModifier = Env.os.isMacOS() ? e.metaKey : e.ctrlKey && !e.altKey;
+            if (hasMetaOrCtrlModifier && (e.key === 'Backspace' || e.key === 'Delete')) {
                 undoManager.beforeChange();
             }
         });
@@ -25641,7 +28441,7 @@
      * @class tinymce.UndoManager
      */
     const UndoManager = (editor) => {
-        const beforeBookmark = value$2();
+        const beforeBookmark = value$1();
         const locks = Cell(0);
         const index = Cell(0);
         /* eslint consistent-this:0 */
@@ -25668,7 +28468,7 @@
              *
              * @method add
              * @param {Object} level Optional undo level object to add.
-             * @param {DOMEvent} event Optional event responsible for the creation of the undo level.
+             * @param {EditorEvent} event Optional event responsible for the creation of the undo level.
              * @return {Object} Undo level that got added or null if a level wasn't needed.
              */
             add: (level, event) => {
@@ -25685,7 +28485,7 @@
                 level.bookmark = getUndoBookmark(editor.selection);
                 editor.dispatch('change', {
                     level,
-                    lastLevel: get$b(undoManager.data, index.get()).getOrUndefined()
+                    lastLevel: get$c(undoManager.data, index.get()).getOrUndefined()
                 });
             },
             /**
@@ -25839,11 +28639,10 @@
             return false;
         }
     };
-    const setup$r = (editor) => {
-        var _a;
+    const setup$w = (editor) => {
         const dom = editor.dom;
         const rootBlock = getForcedRootBlock(editor);
-        const placeholder = (_a = getPlaceholder(editor)) !== null && _a !== void 0 ? _a : '';
+        const placeholder = getPlaceholder(editor) ?? '';
         const updatePlaceholder = (e, initial) => {
             if (isNonTypingKeyboardEvent(e)) {
                 return;
@@ -25873,6 +28672,1244 @@
         }
     };
 
+    const createAndFireInputEvent = (eventType) => (editor, inputType, specifics = {}) => {
+        const target = editor.getBody();
+        const overrides = {
+            bubbles: true,
+            composed: true,
+            data: null,
+            isComposing: false,
+            detail: 0,
+            view: null,
+            target,
+            currentTarget: target,
+            eventPhase: Event.AT_TARGET,
+            originalTarget: target,
+            explicitOriginalTarget: target,
+            isTrusted: false,
+            srcElement: target,
+            cancelable: false,
+            preventDefault: noop,
+            inputType
+        };
+        const input = clone$2(new InputEvent(eventType));
+        return editor.dispatch(eventType, { ...input, ...overrides, ...specifics });
+    };
+    const fireInputEvent = createAndFireInputEvent('input');
+    const fireBeforeInputEvent = createAndFireInputEvent('beforeinput');
+
+    const symulateDelete = (editor, isForward, deleteFun) => {
+        // Some delete actions may prevent the input event from being fired. If we do not detect it, we fire it ourselves.
+        let shouldFireInput = true;
+        const inputHandler = () => shouldFireInput = false;
+        const beforeInputEvent = fireBeforeInputEvent(editor, isForward ? 'deleteContentForward' : 'deleteContentBackward');
+        if (beforeInputEvent.isDefaultPrevented()) {
+            return false;
+        }
+        editor.on('input', inputHandler);
+        try {
+            deleteFun();
+        }
+        finally {
+            editor.off('input', inputHandler);
+        }
+        if (shouldFireInput) {
+            editor.dispatch('input');
+        }
+        return true;
+    };
+
+    const matchNodeName = (name) => (node) => isNonNullable(node) && node.nodeName.toLowerCase() === name;
+    const matchNodeNames = (regex) => (node) => isNonNullable(node) && regex.test(node.nodeName);
+    const isTextNode$1 = (node) => isNonNullable(node) && node.nodeType === 3;
+    const isElement$1 = (node) => isNonNullable(node) && node.nodeType === 1;
+    const isListNode = matchNodeNames(/^(OL|UL|DL)$/);
+    const isOlUlNode = matchNodeNames(/^(OL|UL)$/);
+    const isListItemNode = matchNodeNames(/^(LI|DT|DD)$/);
+    const isDlItemNode = matchNodeNames(/^(DT|DD)$/);
+    const isTableCellNode = matchNodeNames(/^(TH|TD)$/);
+    const isBr$1 = matchNodeName('br');
+    const isFirstChild$1 = (node) => node.parentNode?.firstChild === node;
+    const isTextBlock = (editor, node) => isNonNullable(node) && node.nodeName in editor.schema.getTextBlockElements();
+    const isBlock = (node, blockElements) => isNonNullable(node) && node.nodeName in blockElements;
+    const isVoid = (editor, node) => isNonNullable(node) && node.nodeName in editor.schema.getVoidElements();
+    const isBogusBr = (dom, node) => {
+        if (!isBr$1(node)) {
+            return false;
+        }
+        return dom.isBlock(node.nextSibling) && !isBr$1(node.previousSibling);
+    };
+    const isEmpty$1 = (dom, elm, keepBookmarks) => {
+        const empty = dom.isEmpty(elm);
+        if (keepBookmarks && dom.select('span[data-mce-type=bookmark]', elm).length > 0) {
+            return false;
+        }
+        return empty;
+    };
+    const isChildOfBody = (dom, elm) => dom.isChildOf(elm, dom.getRoot());
+
+    const DOM$9 = DOMUtils.DOM;
+    const normalizeList = (dom, list) => {
+        const parentNode = list.parentElement;
+        // Move UL/OL to previous LI if it's the only child of a LI
+        if (parentNode && parentNode.nodeName === 'LI' && parentNode.firstChild === list) {
+            const sibling = parentNode.previousSibling;
+            if (sibling && sibling.nodeName === 'LI') {
+                sibling.appendChild(list);
+                if (isEmpty$1(dom, parentNode)) {
+                    DOM$9.remove(parentNode);
+                }
+            }
+            else {
+                DOM$9.setStyle(parentNode, 'listStyleType', 'none');
+            }
+        }
+        // Append OL/UL to previous LI if it's in a parent OL/UL i.e. old HTML4
+        if (isListNode(parentNode)) {
+            const sibling = parentNode.previousSibling;
+            if (sibling && sibling.nodeName === 'LI') {
+                sibling.appendChild(list);
+            }
+        }
+    };
+    const normalizeLists = (dom, element) => {
+        const lists = Tools.grep(dom.select('ol,ul', element));
+        Tools.each(lists, (list) => {
+            normalizeList(dom, list);
+        });
+    };
+
+    const getNormalizedPoint = (container, offset) => {
+        if (isTextNode$1(container)) {
+            return { container, offset };
+        }
+        const node = RangeUtils.getNode(container, offset);
+        if (isTextNode$1(node)) {
+            return {
+                container: node,
+                offset: offset >= container.childNodes.length ? node.data.length : 0
+            };
+        }
+        else if (node.previousSibling && isTextNode$1(node.previousSibling)) {
+            return {
+                container: node.previousSibling,
+                offset: node.previousSibling.data.length
+            };
+        }
+        else if (node.nextSibling && isTextNode$1(node.nextSibling)) {
+            return {
+                container: node.nextSibling,
+                offset: 0
+            };
+        }
+        return { container, offset };
+    };
+    const normalizeRange = (rng) => {
+        const outRng = rng.cloneRange();
+        const rangeStart = getNormalizedPoint(rng.startContainer, rng.startOffset);
+        outRng.setStart(rangeStart.container, rangeStart.offset);
+        const rangeEnd = getNormalizedPoint(rng.endContainer, rng.endOffset);
+        outRng.setEnd(rangeEnd.container, rangeEnd.offset);
+        return outRng;
+    };
+
+    const isList = (el) => is$1(el, 'OL,UL');
+    const isListItem$1 = (el) => is$1(el, 'LI');
+    const hasFirstChildList = (el) => firstChild(el).exists(isList);
+    const hasLastChildList = (el) => lastChild(el).exists(isList);
+    const canIncreaseDepthOfList = (editor, amount) => {
+        return getListMaxDepth(editor).map((max) => max >= amount).getOr(true);
+    };
+
+    const listNames = ['OL', 'UL', 'DL'];
+    const listSelector = listNames.join(',');
+    const getParentList = (editor, node) => {
+        const selectionStart = editor.selection.getStart(true);
+        return editor.dom.getParent(selectionStart, listSelector, getClosestListHost(editor, selectionStart, editor.selection.isCollapsed()));
+    };
+    const isParentListSelected = (parentList, selectedBlocks) => isNonNullable(parentList) && selectedBlocks.length === 1 && selectedBlocks[0] === parentList;
+    const findSubLists = (parentList) => filter$5(parentList.querySelectorAll(listSelector), isListNode);
+    const getSelectedSubLists = (editor) => {
+        const parentList = getParentList(editor);
+        const selectedBlocks = editor.selection.getSelectedBlocks();
+        if (isParentListSelected(parentList, selectedBlocks)) {
+            return findSubLists(parentList);
+        }
+        else {
+            return filter$5(selectedBlocks, (elm) => {
+                return isListNode(elm) && parentList !== elm;
+            });
+        }
+    };
+    const findParentListItemsNodes = (editor, elms, isCollapsed) => {
+        const listItemsElms = Tools.map(elms, (elm) => {
+            const parentLi = editor.dom.getParent(elm, 'li,dd,dt', getClosestListHost(editor, elm, isCollapsed));
+            return parentLi ? parentLi : elm;
+        });
+        return unique$1(listItemsElms);
+    };
+    const getSelectedListItems = (editor) => {
+        const selectedBlocks = editor.selection.getSelectedBlocks();
+        return filter$5(findParentListItemsNodes(editor, selectedBlocks, editor.selection.isCollapsed()), isListItemNode);
+    };
+    const getSelectedDlItems = (editor) => filter$5(getSelectedListItems(editor), isDlItemNode);
+    const getClosestEditingHost = (editor, elm) => {
+        const parentTableCell = editor.dom.getParents(elm, 'TD,TH');
+        return parentTableCell.length > 0 ? parentTableCell[0] : editor.getBody();
+    };
+    const isListHost = (schema, node) => !isListNode(node) && !isListItemNode(node) && exists(listNames, (listName) => schema.isValidChild(node.nodeName, listName));
+    const requireLiElementFirst = (parentBlocks) => {
+        const result = findMap(parentBlocks, (element) => {
+            if (isListItem$1(SugarElement.fromDom(element))) {
+                return Optional.some(true);
+            }
+            if (isTableCellNode(element)) {
+                return Optional.some(false);
+            }
+            return Optional.none();
+        });
+        return result.getOr(false);
+    };
+    const getClosestListHost = (editor, elm, isCollapsed) => {
+        const parentBlocks = editor.dom.getParents(elm, editor.dom.isBlock);
+        let foundListBlock = !requireLiElementFirst(parentBlocks);
+        const isNotForcedRootBlock = (elm) => elm.nodeName.toLowerCase() !== getForcedRootBlock(editor);
+        const checkListRequirement = (element) => {
+            if (isListItem$1(SugarElement.fromDom(element)) || isList(SugarElement.fromDom(element))) {
+                foundListBlock = true;
+            }
+            return foundListBlock;
+        };
+        const parentBlock = find$2(parentBlocks, (elm) => checkListRequirement(elm) && (!isCollapsed || isNotForcedRootBlock(elm)) && isListHost(editor.schema, elm));
+        return parentBlock.getOr(editor.getBody());
+    };
+    const isListInsideAnLiWithFirstAndLastNotListElement = (list) => parent(list).exists((parent) => isListItemNode(parent.dom)
+        && firstChild(parent).exists((firstChild) => !isListNode(firstChild.dom))
+        && lastChild(parent).exists((lastChild) => !isListNode(lastChild.dom)));
+    const findLastParentListNode = (editor, elm) => {
+        const parentLists = editor.dom.getParents(elm, 'ol,ul', getClosestListHost(editor, elm, true));
+        return last$2(parentLists);
+    };
+    const getSelectedLists = (editor) => {
+        const firstList = findLastParentListNode(editor, editor.selection.getStart());
+        const subsequentLists = filter$5(editor.selection.getSelectedBlocks(), isOlUlNode);
+        return firstList.toArray().concat(subsequentLists);
+    };
+    const getParentLists = (editor) => {
+        const elm = editor.selection.getStart();
+        return editor.dom.getParents(elm, 'ol,ul', getClosestListHost(editor, elm, editor.selection.isCollapsed()));
+    };
+    const getSelectedListRoots = (editor) => {
+        const selectedLists = getSelectedLists(editor);
+        const parentLists = getParentLists(editor);
+        return find$2(parentLists, (p) => isListInsideAnLiWithFirstAndLastNotListElement(SugarElement.fromDom(p))).fold(() => getUniqueListRoots(editor, selectedLists), (l) => [l]);
+    };
+    const getUniqueListRoots = (editor, lists) => {
+        const listRoots = map$3(lists, (list) => findLastParentListNode(editor, list).getOr(list));
+        return unique$1(listRoots);
+    };
+
+    const isCustomList = (list) => /\btox\-/.test(list.className);
+    // Advlist/core/ListUtils.ts - Duplicated in Advlist plugin
+    const isWithinNonEditable = (editor, element) => element !== null && !editor.dom.isEditable(element);
+    const selectionIsWithinNonEditableList = (editor) => {
+        const parentList = getParentList(editor);
+        return isWithinNonEditable(editor, parentList) || !editor.selection.isEditable();
+    };
+    const isWithinNonEditableList$1 = (editor, element) => {
+        const parentList = editor.dom.getParent(element, 'ol,ul,dl');
+        return isWithinNonEditable(editor, parentList) || !editor.selection.isEditable();
+    };
+
+    const fireListEvent = (editor, action, element) => editor.dispatch('ListMutation', { action, element });
+
+    const createTextBlock$1 = (editor, contentNode, attrs = {}) => {
+        const dom = editor.dom;
+        const blockElements = editor.schema.getBlockElements();
+        const fragment = dom.createFragment();
+        const blockName = getForcedRootBlock(editor);
+        const blockAttrs = getForcedRootBlockAttrs(editor);
+        let node;
+        let textBlock;
+        let hasContentNode = false;
+        textBlock = dom.create(blockName, {
+            ...blockAttrs,
+            ...(attrs.style ? { style: attrs.style } : {})
+        });
+        if (!isBlock(contentNode.firstChild, blockElements)) {
+            fragment.appendChild(textBlock);
+        }
+        while ((node = contentNode.firstChild)) {
+            const nodeName = node.nodeName;
+            if (!hasContentNode && (nodeName !== 'SPAN' || node.getAttribute('data-mce-type') !== 'bookmark')) {
+                hasContentNode = true;
+            }
+            if (isBlock(node, blockElements)) {
+                fragment.appendChild(node);
+                textBlock = null;
+            }
+            else {
+                if (!textBlock) {
+                    textBlock = dom.create(blockName, blockAttrs);
+                    fragment.appendChild(textBlock);
+                }
+                textBlock.appendChild(node);
+            }
+        }
+        // BR is needed in empty blocks
+        if (!hasContentNode && textBlock) {
+            textBlock.appendChild(dom.create('br', { 'data-mce-bogus': '1' }));
+        }
+        return fragment;
+    };
+
+    const isEntryList = (entry) => 'listAttributes' in entry;
+    const isEntryComment = (entry) => 'isComment' in entry;
+    const isEntryFragment = (entry) => 'isFragment' in entry;
+    const isIndented = (entry) => entry.depth > 0;
+    const isSelected = (entry) => entry.isSelected;
+    const cloneItemContent = (li) => {
+        const children = children$2(li);
+        const content = hasLastChildList(li) ? children.slice(0, -1) : children;
+        return map$3(content, deep);
+    };
+    const createEntry = (li, depth, isSelected) => parent(li).filter(isElement$8).map((list) => ({
+        depth,
+        dirty: false,
+        isSelected,
+        content: cloneItemContent(li),
+        itemAttributes: clone$4(li),
+        listAttributes: clone$4(list),
+        listType: name(list),
+        isInPreviousLi: false
+    }));
+
+    const joinSegment = (parent, child) => {
+        append$1(parent.item, child.list);
+    };
+    const joinSegments = (segments) => {
+        for (let i = 1; i < segments.length; i++) {
+            joinSegment(segments[i - 1], segments[i]);
+        }
+    };
+    const appendSegments = (head$1, tail) => {
+        lift2(last$2(head$1), head(tail), joinSegment);
+    };
+    const createSegment = (scope, listType) => {
+        const segment = {
+            list: SugarElement.fromTag(listType, scope),
+            item: SugarElement.fromTag('li', scope)
+        };
+        append$1(segment.list, segment.item);
+        return segment;
+    };
+    const createSegments = (scope, entry, size) => {
+        const segments = [];
+        for (let i = 0; i < size; i++) {
+            segments.push(createSegment(scope, isEntryList(entry) ? entry.listType : entry.parentListType));
+        }
+        return segments;
+    };
+    const populateSegments = (segments, entry) => {
+        for (let i = 0; i < segments.length - 1; i++) {
+            set$3(segments[i].item, 'list-style-type', 'none');
+        }
+        last$2(segments).each((segment) => {
+            if (isEntryList(entry)) {
+                setAll$1(segment.list, entry.listAttributes);
+                setAll$1(segment.item, entry.itemAttributes);
+            }
+            append(segment.item, entry.content);
+        });
+    };
+    const normalizeSegment = (segment, entry) => {
+        if (name(segment.list) !== entry.listType) {
+            segment.list = mutate(segment.list, entry.listType);
+        }
+        setAll$1(segment.list, entry.listAttributes);
+    };
+    const createItem = (scope, attr, content) => {
+        const item = SugarElement.fromTag('li', scope);
+        setAll$1(item, attr);
+        append(item, content);
+        return item;
+    };
+    const appendItem = (segment, item) => {
+        append$1(segment.list, item);
+        segment.item = item;
+    };
+    const writeShallow = (scope, cast, entry) => {
+        const newCast = cast.slice(0, entry.depth);
+        last$2(newCast).each((segment) => {
+            if (isEntryList(entry)) {
+                const item = createItem(scope, entry.itemAttributes, entry.content);
+                appendItem(segment, item);
+                normalizeSegment(segment, entry);
+            }
+            else if (isEntryFragment(entry)) {
+                append(segment.item, entry.content);
+            }
+            else {
+                const item = SugarElement.fromHtml(`<!--${entry.content}-->`);
+                append$1(segment.list, item);
+            }
+        });
+        return newCast;
+    };
+    const writeDeep = (scope, cast, entry) => {
+        const segments = createSegments(scope, entry, entry.depth - cast.length);
+        joinSegments(segments);
+        populateSegments(segments, entry);
+        appendSegments(cast, segments);
+        return cast.concat(segments);
+    };
+    const composeList = (scope, entries) => {
+        let firstCommentEntryOpt = Optional.none();
+        const cast = foldl(entries, (cast, entry, i) => {
+            if (!isEntryComment(entry)) {
+                return entry.depth > cast.length ? writeDeep(scope, cast, entry) : writeShallow(scope, cast, entry);
+            }
+            else {
+                // this is needed becuase if the first element of the list is a comment we would not have the data to create the new list
+                if (i === 0) {
+                    firstCommentEntryOpt = Optional.some(entry);
+                    return cast;
+                }
+                return writeShallow(scope, cast, entry);
+            }
+        }, []);
+        firstCommentEntryOpt.each((firstCommentEntry) => {
+            const item = SugarElement.fromHtml(`<!--${firstCommentEntry.content}-->`);
+            head(cast).each((fistCast) => {
+                prepend(fistCast.list, item);
+            });
+        });
+        return head(cast).map((segment) => segment.list);
+    };
+
+    const indentEntry = (editor, indentation, entry) => {
+        switch (indentation) {
+            case "Indent" /* Indentation.Indent */:
+                if (canIncreaseDepthOfList(editor, entry.depth)) {
+                    entry.depth++;
+                }
+                else {
+                    return;
+                }
+                break;
+            case "Outdent" /* Indentation.Outdent */:
+                entry.depth--;
+                break;
+            case "Flatten" /* Indentation.Flatten */:
+                entry.depth = 0;
+        }
+        entry.dirty = true;
+    };
+
+    const cloneListProperties = (target, source) => {
+        if (isEntryList(target) && isEntryList(source)) {
+            target.listType = source.listType;
+            target.listAttributes = { ...source.listAttributes };
+        }
+    };
+    const cleanListProperties = (entry) => {
+        // Remove the start attribute if generating a new list
+        entry.listAttributes = filter$4(entry.listAttributes, (_value, key) => key !== 'start');
+    };
+    // Closest entry above/below in the same list
+    const closestSiblingEntry = (entries, start) => {
+        const depth = entries[start].depth;
+        // Ignore dirty items as they've been moved and won't have the right list data yet
+        const matches = (entry) => entry.depth === depth && !entry.dirty;
+        const until = (entry) => entry.depth < depth;
+        // Check in reverse to see if there's an entry as the same depth before the current entry
+        // but if not, then try to walk forwards as well
+        return findUntil$1(reverse(entries.slice(0, start)), matches, until)
+            .orThunk(() => findUntil$1(entries.slice(start + 1), matches, until));
+    };
+    const normalizeEntries = (entries) => {
+        each$e(entries, (entry, i) => {
+            closestSiblingEntry(entries, i).fold(() => {
+                if (entry.dirty && isEntryList(entry)) {
+                    cleanListProperties(entry);
+                }
+            }, (matchingEntry) => cloneListProperties(entry, matchingEntry));
+        });
+        return entries;
+    };
+
+    const parseSingleItem = (depth, itemSelection, selectionState, item) => {
+        if (isComment$1(item)) {
+            return [{
+                    depth: depth + 1,
+                    content: item.dom.nodeValue ?? '',
+                    dirty: false,
+                    isSelected: false,
+                    isComment: true
+                }];
+        }
+        itemSelection.each((selection) => {
+            if (eq(selection.start, item)) {
+                selectionState.set(true);
+            }
+        });
+        const currentItemEntry = createEntry(item, depth, selectionState.get());
+        // Update selectionState (end)
+        itemSelection.each((selection) => {
+            if (eq(selection.end, item)) {
+                selectionState.set(false);
+            }
+        });
+        const childListEntries = lastChild(item)
+            .filter(isList)
+            .map((list) => parseList(depth, itemSelection, selectionState, list))
+            .getOr([]);
+        return currentItemEntry.toArray().concat(childListEntries);
+    };
+    const parseItem = (depth, itemSelection, selectionState, item) => firstChild(item).filter(isList).fold(() => parseSingleItem(depth, itemSelection, selectionState, item), (list) => {
+        const parsedSiblings = foldl(children$2(item), (acc, liChild, i) => {
+            if (i === 0) {
+                return acc;
+            }
+            else {
+                if (isListItem$1(liChild)) {
+                    return acc.concat(parseSingleItem(depth, itemSelection, selectionState, liChild));
+                }
+                else {
+                    const fragment = {
+                        isFragment: true,
+                        depth,
+                        content: [liChild],
+                        isSelected: false,
+                        dirty: false,
+                        parentListType: name(list)
+                    };
+                    return acc.concat(fragment);
+                }
+            }
+        }, []);
+        return parseList(depth, itemSelection, selectionState, list).concat(parsedSiblings);
+    });
+    const parseList = (depth, itemSelection, selectionState, list) => bind$3(children$2(list), (element) => {
+        const parser = isList(element) ? parseList : parseItem;
+        const newDepth = depth + 1;
+        return parser(newDepth, itemSelection, selectionState, element);
+    });
+    const parseLists = (lists, itemSelection) => {
+        const selectionState = Cell(false);
+        const initialDepth = 0;
+        return map$3(lists, (list) => ({
+            sourceList: list,
+            entries: parseList(initialDepth, itemSelection, selectionState, list)
+        }));
+    };
+
+    const outdentedComposer = (editor, entries) => {
+        const normalizedEntries = normalizeEntries(entries);
+        return map$3(normalizedEntries, (entry) => {
+            const content = !isEntryComment(entry)
+                ? fromElements(entry.content)
+                : fromElements([SugarElement.fromHtml(`<!--${entry.content}-->`)]);
+            const listItemAttrs = isEntryList(entry) ? entry.itemAttributes : {};
+            return SugarElement.fromDom(createTextBlock$1(editor, content.dom, listItemAttrs));
+        });
+    };
+    const indentedComposer = (editor, entries) => {
+        const normalizedEntries = normalizeEntries(entries);
+        return composeList(editor.contentDocument, normalizedEntries).toArray();
+    };
+    const composeEntries = (editor, entries) => bind$3(groupBy(entries, isIndented), (entries) => {
+        const groupIsIndented = head(entries).exists(isIndented);
+        return groupIsIndented ? indentedComposer(editor, entries) : outdentedComposer(editor, entries);
+    });
+    const indentSelectedEntries = (editor, entries, indentation) => {
+        each$e(filter$5(entries, isSelected), (entry) => indentEntry(editor, indentation, entry));
+    };
+    const getItemSelection = (editor) => {
+        const selectedListItems = map$3(getSelectedListItems(editor), SugarElement.fromDom);
+        return lift2(find$2(selectedListItems, not(hasFirstChildList)), find$2(reverse(selectedListItems), not(hasFirstChildList)), (start, end) => ({ start, end }));
+    };
+    const listIndentation = (editor, lists, indentation) => {
+        const entrySets = parseLists(lists, getItemSelection(editor));
+        each$e(entrySets, (entrySet) => {
+            indentSelectedEntries(editor, entrySet.entries, indentation);
+            const composedLists = composeEntries(editor, entrySet.entries);
+            each$e(composedLists, (composedList) => {
+                fireListEvent(editor, indentation === "Indent" /* Indentation.Indent */ ? "IndentList" /* ListAction.IndentList */ : "OutdentList" /* ListAction.OutdentList */, composedList.dom);
+            });
+            before$3(entrySet.sourceList, composedLists);
+            remove$8(entrySet.sourceList);
+        });
+    };
+    const canIndent$1 = (editor) => getListMaxDepth(editor).forall((max) => {
+        const blocks = editor.selection.getSelectedBlocks();
+        return exists(blocks, (element) => {
+            return closest$4(SugarElement.fromDom(element), 'li').forall((sugarElement) => ancestors(sugarElement, 'ol,ul').length <= max);
+        });
+    });
+
+    const DOM$8 = DOMUtils.DOM;
+    const splitList = (editor, list, li) => {
+        const removeAndKeepBookmarks = (targetNode) => {
+            const parent = targetNode.parentNode;
+            if (parent) {
+                Tools.each(bookmarks, (node) => {
+                    parent.insertBefore(node, li.parentNode);
+                });
+            }
+            DOM$8.remove(targetNode);
+        };
+        const bookmarks = DOM$8.select('span[data-mce-type="bookmark"]', list);
+        const newBlock = createTextBlock$1(editor, li);
+        const tmpRng = DOM$8.createRng();
+        tmpRng.setStartAfter(li);
+        tmpRng.setEndAfter(list);
+        const fragment = tmpRng.extractContents();
+        for (let node = fragment.firstChild; node; node = node.firstChild) {
+            if (node.nodeName === 'LI' && editor.dom.isEmpty(node)) {
+                DOM$8.remove(node);
+                break;
+            }
+        }
+        if (!editor.dom.isEmpty(fragment)) {
+            DOM$8.insertAfter(fragment, list);
+        }
+        DOM$8.insertAfter(newBlock, list);
+        const parent = li.parentElement;
+        if (parent && isEmpty$1(editor.dom, parent)) {
+            removeAndKeepBookmarks(parent);
+        }
+        DOM$8.remove(li);
+        if (isEmpty$1(editor.dom, list)) {
+            DOM$8.remove(list);
+        }
+    };
+
+    const isDescriptionDetail = isTag('dd');
+    const isDescriptionTerm = isTag('dt');
+    const outdentDlItem = (editor, item) => {
+        if (isDescriptionDetail(item)) {
+            mutate(item, 'dt');
+        }
+        else if (isDescriptionTerm(item)) {
+            parentElement(item).each((dl) => splitList(editor, dl.dom, item.dom));
+        }
+    };
+    const indentDlItem = (item) => {
+        if (isDescriptionTerm(item)) {
+            mutate(item, 'dd');
+        }
+    };
+    const dlIndentation = (editor, indentation, dlItems) => {
+        if (indentation === "Indent" /* Indentation.Indent */) {
+            each$e(dlItems, indentDlItem);
+        }
+        else {
+            each$e(dlItems, (item) => outdentDlItem(editor, item));
+        }
+    };
+
+    const selectionIndentation = (editor, indentation) => {
+        const lists = fromDom$1(getSelectedListRoots(editor));
+        const dlItems = fromDom$1(getSelectedDlItems(editor));
+        let isHandled = false;
+        if (lists.length || dlItems.length) {
+            const bookmark = editor.selection.getBookmark();
+            listIndentation(editor, lists, indentation);
+            dlIndentation(editor, indentation, dlItems);
+            editor.selection.moveToBookmark(bookmark);
+            editor.selection.setRng(normalizeRange(editor.selection.getRng()));
+            editor.nodeChanged();
+            isHandled = true;
+        }
+        return isHandled;
+    };
+    const handleIndentation = (editor, indentation) => !selectionIsWithinNonEditableList(editor) && selectionIndentation(editor, indentation);
+    const indentListSelection = (editor) => handleIndentation(editor, "Indent" /* Indentation.Indent */);
+    const outdentListSelection = (editor) => handleIndentation(editor, "Outdent" /* Indentation.Outdent */);
+    const flattenListSelection = (editor) => handleIndentation(editor, "Flatten" /* Indentation.Flatten */);
+
+    const listToggleActionFromListName = (listName) => {
+        switch (listName) {
+            case 'UL': return "ToggleUlList" /* ListAction.ToggleUlList */;
+            case 'OL': return "ToggleOlList" /* ListAction.ToggleOlList */;
+            case 'DL': return "ToggleDLList" /* ListAction.ToggleDLList */;
+        }
+    };
+
+    const clearShadowingItemStyles = (editor) => {
+        each$e(getSelectedListItems(editor), (item) => {
+            const styleType = editor.dom.getStyle(item, 'list-style-type');
+            // Keep none intact as TinyMCE uses it for nested lists
+            if (isNonNullable(styleType) && styleType !== 'none') {
+                editor.dom.setStyle(item, 'list-style-type', '');
+            }
+        });
+    };
+
+    const updateListStyle = (dom, el, detail) => {
+        const type = detail['list-style-type'] ? detail['list-style-type'] : null;
+        dom.setStyle(el, 'list-style-type', type);
+    };
+    const setAttribs = (elm, attrs) => {
+        Tools.each(attrs, (value, key) => {
+            elm.setAttribute(key, value);
+        });
+    };
+    const updateListAttrs = (dom, el, detail) => {
+        setAttribs(el, detail['list-attributes']);
+        Tools.each(dom.select('li', el), (li) => {
+            setAttribs(li, detail['list-item-attributes']);
+        });
+    };
+    const updateListWithDetails = (dom, el, detail) => {
+        updateListStyle(dom, el, detail);
+        updateListAttrs(dom, el, detail);
+    };
+    const removeStyles = (dom, element, styles) => {
+        Tools.each(styles, (style) => dom.setStyle(element, style, ''));
+    };
+    const isInline$1 = (editor, node) => isNonNullable(node) && !isBlock(node, editor.schema.getBlockElements());
+    const getEndPointNode = (editor, rng, start, root) => {
+        let container = rng[start ? 'startContainer' : 'endContainer'];
+        const offset = rng[start ? 'startOffset' : 'endOffset'];
+        // Resolve node index
+        if (isElement$1(container)) {
+            container = container.childNodes[Math.min(offset, container.childNodes.length - 1)] || container;
+        }
+        if (!start && isBr$1(container.nextSibling)) {
+            container = container.nextSibling;
+        }
+        const findBlockAncestor = (node) => {
+            while (!editor.dom.isBlock(node) && node.parentNode && root !== node) {
+                node = node.parentNode;
+            }
+            return node;
+        };
+        // The reason why the next two if statements exist is because when the root node is a table cell (possibly some other node types)
+        // then the highest we can go up the dom hierarchy is one level below the table cell.
+        // So what happens when we have a bunch of inline nodes and text nodes in the table cell
+        // and when the selection is collapsed inside one of the inline nodes then only that inline node (or text node) will be included
+        // in the created list because that would be one level below td node and the other inline nodes won't be included.
+        // So the fix proposed is to traverse left when looking for start node (and traverse right when looking for end node)
+        // and keep traversing as long as we have an inline or text node (same for traversing right).
+        // This way we end up including all the inline elements in the created list.
+        // For more info look at #TINY-6853
+        const findBetterContainer = (container, forward) => {
+            const walker = new DomTreeWalker(container, findBlockAncestor(container));
+            const dir = forward ? 'next' : 'prev';
+            let node;
+            while ((node = walker[dir]())) {
+                if (!(isVoid(editor, node) || isZwsp$2(node.textContent) || node.textContent?.length === 0)) {
+                    return Optional.some(node);
+                }
+            }
+            return Optional.none();
+        };
+        // Traverse left to include inline/text nodes
+        if (start && isTextNode$1(container)) {
+            if (isZwsp$2(container.textContent)) {
+                container = findBetterContainer(container, false).getOr(container);
+            }
+            else {
+                if (container.parentNode !== null && isInline$1(editor, container.parentNode)) {
+                    container = container.parentNode;
+                }
+                while (container.previousSibling !== null && (isInline$1(editor, container.previousSibling) || isTextNode$1(container.previousSibling))) {
+                    container = container.previousSibling;
+                }
+            }
+        }
+        // Traverse right to include inline/text nodes
+        if (!start && isTextNode$1(container)) {
+            if (isZwsp$2(container.textContent)) {
+                container = findBetterContainer(container, true).getOr(container);
+            }
+            else {
+                if (container.parentNode !== null && isInline$1(editor, container.parentNode)) {
+                    container = container.parentNode;
+                }
+                while (container.nextSibling !== null && (isInline$1(editor, container.nextSibling) || isTextNode$1(container.nextSibling))) {
+                    container = container.nextSibling;
+                }
+            }
+        }
+        while (container.parentNode !== root) {
+            const parent = container.parentNode;
+            if (isTextBlock(editor, container)) {
+                return container;
+            }
+            if (/^(TD|TH)$/.test(parent.nodeName)) {
+                return container;
+            }
+            container = parent;
+        }
+        return container;
+    };
+    const getSelectedTextBlocks = (editor, rng, root) => {
+        const textBlocks = [];
+        const dom = editor.dom;
+        const startNode = getEndPointNode(editor, rng, true, root);
+        const endNode = getEndPointNode(editor, rng, false, root);
+        let block;
+        const siblings = [];
+        for (let node = startNode; node; node = node.nextSibling) {
+            siblings.push(node);
+            if (node === endNode) {
+                break;
+            }
+        }
+        Tools.each(siblings, (node) => {
+            if (isTextBlock(editor, node)) {
+                textBlocks.push(node);
+                block = null;
+                return;
+            }
+            if (dom.isBlock(node) || isBr$1(node)) {
+                if (isBr$1(node)) {
+                    dom.remove(node);
+                }
+                block = null;
+                return;
+            }
+            const nextSibling = node.nextSibling;
+            if (BookmarkManager.isBookmarkNode(node)) {
+                if (isListNode(nextSibling) || isTextBlock(editor, nextSibling) || (!nextSibling && node.parentNode === root)) {
+                    block = null;
+                    return;
+                }
+            }
+            if (!block) {
+                block = dom.create('p');
+                node.parentNode?.insertBefore(block, node);
+                textBlocks.push(block);
+            }
+            block.appendChild(node);
+        });
+        return textBlocks;
+    };
+    const hasCompatibleStyle = (dom, sib, detail) => {
+        const sibStyle = dom.getStyle(sib, 'list-style-type');
+        let detailStyle = detail ? detail['list-style-type'] : '';
+        detailStyle = detailStyle === null ? '' : detailStyle;
+        return sibStyle === detailStyle;
+    };
+    /*
+      Find the first element we would transform into a li-element if given no constraints.
+      If the common ancestor is higher up than that provide it as the starting-point for the search for the root instead of the first selected element.
+      This helps avoid issues with divs that should become li-elements are detected as the root when they should not be.
+    */
+    const getRootSearchStart = (editor, range) => {
+        const start = editor.selection.getStart(true);
+        const startPoint = getEndPointNode(editor, range, true, editor.getBody());
+        if (ancestor$2(SugarElement.fromDom(startPoint), SugarElement.fromDom(range.commonAncestorContainer))) {
+            return range.commonAncestorContainer;
+        }
+        else {
+            return start;
+        }
+    };
+    const applyList = (editor, listName, detail) => {
+        const rng = editor.selection.getRng();
+        let listItemName = 'LI';
+        const root = getClosestListHost(editor, getRootSearchStart(editor, rng), rng.collapsed);
+        const dom = editor.dom;
+        if (dom.getContentEditable(editor.selection.getNode()) === 'false') {
+            return;
+        }
+        listName = listName.toUpperCase();
+        if (listName === 'DL') {
+            listItemName = 'DT';
+        }
+        const bookmark = createBookmark(rng);
+        const selectedTextBlocks = filter$5(getSelectedTextBlocks(editor, rng, root), editor.dom.isEditable);
+        Tools.each(selectedTextBlocks, (block) => {
+            let listBlock;
+            const sibling = block.previousSibling;
+            const parent = block.parentNode;
+            if (!isListItemNode(parent)) {
+                if (sibling && isListNode(sibling) && sibling.nodeName === listName && hasCompatibleStyle(dom, sibling, detail)) {
+                    listBlock = sibling;
+                    block = dom.rename(block, listItemName);
+                    sibling.appendChild(block);
+                }
+                else {
+                    listBlock = dom.create(listName);
+                    parent.insertBefore(listBlock, block);
+                    listBlock.appendChild(block);
+                    block = dom.rename(block, listItemName);
+                }
+                removeStyles(dom, block, [
+                    'margin', 'margin-right', 'margin-bottom', 'margin-left', 'margin-top',
+                    'padding', 'padding-right', 'padding-bottom', 'padding-left', 'padding-top'
+                ]);
+                updateListWithDetails(dom, listBlock, detail);
+                mergeWithAdjacentLists(editor.dom, listBlock);
+            }
+        });
+        editor.selection.setRng(resolveBookmark(bookmark));
+    };
+    const isValidLists = (list1, list2) => {
+        return isListNode(list1) && list1.nodeName === list2?.nodeName;
+    };
+    const hasSameListStyle = (dom, list1, list2) => {
+        const targetStyle = dom.getStyle(list1, 'list-style-type', true);
+        const style = dom.getStyle(list2, 'list-style-type', true);
+        return targetStyle === style;
+    };
+    const hasSameClasses = (elm1, elm2) => {
+        return elm1.className === elm2.className;
+    };
+    const shouldMerge = (dom, list1, list2) => {
+        return isValidLists(list1, list2) &&
+            // Note: isValidLists will ensure list1 and list2 are a HTMLElement. Unfortunately TypeScript doesn't
+            // support type guards on multiple variables. See https://github.com/microsoft/TypeScript/issues/26916
+            hasSameListStyle(dom, list1, list2) &&
+            hasSameClasses(list1, list2);
+    };
+    const mergeWithAdjacentLists = (dom, listBlock) => {
+        let node;
+        let sibling = listBlock.nextSibling;
+        if (shouldMerge(dom, listBlock, sibling)) {
+            const liSibling = sibling;
+            while ((node = liSibling.firstChild)) {
+                listBlock.appendChild(node);
+            }
+            dom.remove(liSibling);
+        }
+        sibling = listBlock.previousSibling;
+        if (shouldMerge(dom, listBlock, sibling)) {
+            const liSibling = sibling;
+            while ((node = liSibling.lastChild)) {
+                listBlock.insertBefore(node, listBlock.firstChild);
+            }
+            dom.remove(liSibling);
+        }
+    };
+    const updateList$1 = (editor, list, listName, detail) => {
+        if (list.nodeName !== listName) {
+            const newList = editor.dom.rename(list, listName);
+            updateListWithDetails(editor.dom, newList, detail);
+            fireListEvent(editor, listToggleActionFromListName(listName), newList);
+        }
+        else {
+            updateListWithDetails(editor.dom, list, detail);
+            fireListEvent(editor, listToggleActionFromListName(listName), list);
+        }
+    };
+    const updateCustomList = (editor, list, listName, detail) => {
+        list.classList.forEach((cls, _, classList) => {
+            if (cls.startsWith('tox-')) {
+                classList.remove(cls);
+                if (classList.length === 0) {
+                    list.removeAttribute('class');
+                }
+            }
+        });
+        if (list.nodeName !== listName) {
+            const newList = editor.dom.rename(list, listName);
+            updateListWithDetails(editor.dom, newList, detail);
+            fireListEvent(editor, listToggleActionFromListName(listName), newList);
+        }
+        else {
+            updateListWithDetails(editor.dom, list, detail);
+            fireListEvent(editor, listToggleActionFromListName(listName), list);
+        }
+    };
+    const toggleMultipleLists = (editor, parentList, lists, listName, detail) => {
+        const parentIsList = isListNode(parentList);
+        if (parentIsList && parentList.nodeName === listName && !hasListStyleDetail(detail) && !isCustomList(parentList)) {
+            flattenListSelection(editor);
+        }
+        else {
+            applyList(editor, listName, detail);
+            const bookmark = createBookmark(editor.selection.getRng());
+            const allLists = parentIsList ? [parentList, ...lists] : lists;
+            const updateFunction = (parentIsList && isCustomList(parentList)) ? updateCustomList : updateList$1;
+            Tools.each(allLists, (elm) => {
+                updateFunction(editor, elm, listName, detail);
+            });
+            editor.selection.setRng(resolveBookmark(bookmark));
+        }
+    };
+    const hasListStyleDetail = (detail) => {
+        return 'list-style-type' in detail;
+    };
+    const toggleSingleList = (editor, parentList, listName, detail) => {
+        if (parentList === editor.getBody()) {
+            return;
+        }
+        if (parentList) {
+            if (parentList.nodeName === listName && !hasListStyleDetail(detail) && !isCustomList(parentList)) {
+                flattenListSelection(editor);
+            }
+            else {
+                const bookmark = createBookmark(editor.selection.getRng());
+                if (isCustomList(parentList)) {
+                    parentList.classList.forEach((cls, _, classList) => {
+                        if (cls.startsWith('tox-')) {
+                            classList.remove(cls);
+                            if (classList.length === 0) {
+                                parentList.removeAttribute('class');
+                            }
+                        }
+                    });
+                }
+                updateListWithDetails(editor.dom, parentList, detail);
+                const newList = editor.dom.rename(parentList, listName);
+                mergeWithAdjacentLists(editor.dom, newList);
+                editor.selection.setRng(resolveBookmark(bookmark));
+                applyList(editor, listName, detail);
+                fireListEvent(editor, listToggleActionFromListName(listName), newList);
+            }
+        }
+        else {
+            applyList(editor, listName, detail);
+            fireListEvent(editor, listToggleActionFromListName(listName), parentList);
+        }
+    };
+    const toggleList = (editor, listName, _detail) => {
+        const parentList = getParentList(editor);
+        if (isWithinNonEditableList$1(editor, parentList)) {
+            return;
+        }
+        const selectedSubLists = getSelectedSubLists(editor);
+        const detail = isObject(_detail) ? _detail : {};
+        if (selectedSubLists.length > 0) {
+            toggleMultipleLists(editor, parentList, selectedSubLists, listName, detail);
+        }
+        else {
+            toggleSingleList(editor, parentList, listName, detail);
+        }
+        clearShadowingItemStyles(editor);
+    };
+
+    const findNextCaretContainer = (editor, rng, isForward, root) => {
+        let node = rng.startContainer;
+        const offset = rng.startOffset;
+        if (isTextNode$1(node) && (isForward ? offset < node.data.length : offset > 0)) {
+            return node;
+        }
+        const nonEmptyBlocks = editor.schema.getNonEmptyElements();
+        if (isElement$1(node)) {
+            node = RangeUtils.getNode(node, offset);
+        }
+        const walker = new DomTreeWalker(node, root);
+        // Delete at <li>|<br></li> then jump over the bogus br
+        if (isForward) {
+            if (isBogusBr(editor.dom, node)) {
+                walker.next();
+            }
+        }
+        const walkFn = isForward ? walker.next.bind(walker) : walker.prev2.bind(walker);
+        while ((node = walkFn())) {
+            if (node.nodeName === 'LI' && !node.hasChildNodes()) {
+                return node;
+            }
+            if (nonEmptyBlocks[node.nodeName]) {
+                return node;
+            }
+            if (isTextNode$1(node) && node.data.length > 0) {
+                return node;
+            }
+        }
+        return null;
+    };
+    const hasOnlyOneBlockChild = (dom, elm) => {
+        const childNodes = elm.childNodes;
+        return childNodes.length === 1 && !isListNode(childNodes[0]) && dom.isBlock(childNodes[0]);
+    };
+    const isUnwrappable = (node) => Optional.from(node)
+        .map(SugarElement.fromDom)
+        .filter(isHTMLElement$1)
+        .exists((el) => isEditable$2(el) && !contains$2(['details'], name(el)));
+    const unwrapSingleBlockChild = (dom, elm) => {
+        if (hasOnlyOneBlockChild(dom, elm) && isUnwrappable(elm.firstChild)) {
+            dom.remove(elm.firstChild, true);
+        }
+    };
+    const moveChildren = (dom, fromElm, toElm) => {
+        let node;
+        const targetElm = hasOnlyOneBlockChild(dom, toElm) ? toElm.firstChild : toElm;
+        unwrapSingleBlockChild(dom, fromElm);
+        if (!isEmpty$1(dom, fromElm, true)) {
+            while ((node = fromElm.firstChild)) {
+                targetElm.appendChild(node);
+            }
+        }
+    };
+    const mergeLiElements = (dom, fromElm, toElm) => {
+        let listNode;
+        const ul = fromElm.parentNode;
+        if (!isChildOfBody(dom, fromElm) || !isChildOfBody(dom, toElm)) {
+            return;
+        }
+        if (isListNode(toElm.lastChild)) {
+            listNode = toElm.lastChild;
+        }
+        if (ul === toElm.lastChild) {
+            if (isBr$1(ul.previousSibling)) {
+                dom.remove(ul.previousSibling);
+            }
+        }
+        const node = toElm.lastChild;
+        if (node && isBr$1(node) && fromElm.hasChildNodes()) {
+            dom.remove(node);
+        }
+        if (isEmpty$1(dom, toElm, true)) {
+            empty(SugarElement.fromDom(toElm));
+        }
+        moveChildren(dom, fromElm, toElm);
+        if (listNode) {
+            toElm.appendChild(listNode);
+        }
+        const contains$1 = contains(SugarElement.fromDom(toElm), SugarElement.fromDom(fromElm));
+        const nestedLists = contains$1 ? dom.getParents(fromElm, isListNode, toElm) : [];
+        dom.remove(fromElm);
+        each$e(nestedLists, (list) => {
+            if (isEmpty$1(dom, list) && list !== dom.getRoot()) {
+                dom.remove(list);
+            }
+        });
+    };
+    const mergeIntoEmptyLi = (editor, fromLi, toLi) => {
+        empty(SugarElement.fromDom(toLi));
+        mergeLiElements(editor.dom, fromLi, toLi);
+        editor.selection.setCursorLocation(toLi, 0);
+    };
+    const mergeForward = (editor, rng, fromLi, toLi) => {
+        const dom = editor.dom;
+        if (dom.isEmpty(toLi)) {
+            mergeIntoEmptyLi(editor, fromLi, toLi);
+        }
+        else {
+            const bookmark = createBookmark(rng);
+            mergeLiElements(dom, fromLi, toLi);
+            editor.selection.setRng(resolveBookmark(bookmark));
+        }
+    };
+    const mergeBackward = (editor, rng, fromLi, toLi) => {
+        const bookmark = createBookmark(rng);
+        mergeLiElements(editor.dom, fromLi, toLi);
+        const resolvedBookmark = resolveBookmark(bookmark);
+        editor.selection.setRng(resolvedBookmark);
+    };
+    const backspaceDeleteFromListToListCaret = (editor, isForward) => {
+        const dom = editor.dom, selection = editor.selection;
+        const selectionStartElm = selection.getStart();
+        const root = getClosestEditingHost(editor, selectionStartElm);
+        const li = dom.getParent(selection.getStart(), 'LI', root);
+        if (li) {
+            const ul = li.parentElement;
+            if (ul === editor.getBody() && isEmpty$1(dom, ul)) {
+                return true;
+            }
+            const rng = normalizeRange(selection.getRng());
+            const otherLi = dom.getParent(findNextCaretContainer(editor, rng, isForward, root), 'LI', root);
+            const willMergeParentIntoChild = otherLi && (isForward ? dom.isChildOf(li, otherLi) : dom.isChildOf(otherLi, li));
+            if (otherLi && otherLi !== li && !willMergeParentIntoChild) {
+                editor.undoManager.transact(() => {
+                    if (isForward) {
+                        mergeForward(editor, rng, otherLi, li);
+                    }
+                    else {
+                        if (isFirstChild$1(li)) {
+                            outdentListSelection(editor);
+                        }
+                        else {
+                            mergeBackward(editor, rng, li, otherLi);
+                        }
+                    }
+                });
+                return true;
+            }
+            else if (willMergeParentIntoChild && !isForward && otherLi !== li) {
+                const commonAncestorParent = rng.commonAncestorContainer.parentElement;
+                if (!commonAncestorParent || dom.isChildOf(otherLi, commonAncestorParent)) {
+                    return false;
+                }
+                editor.undoManager.transact(() => {
+                    const bookmark = createBookmark(rng);
+                    moveChildren(dom, commonAncestorParent, otherLi);
+                    commonAncestorParent.remove();
+                    const resolvedBookmark = resolveBookmark(bookmark);
+                    editor.selection.setRng(resolvedBookmark);
+                });
+                return true;
+            }
+            else if (!otherLi) {
+                if (!isForward && rng.startOffset === 0 && rng.endOffset === 0) {
+                    editor.undoManager.transact(() => {
+                        flattenListSelection(editor);
+                    });
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    const removeBlock = (dom, block, root) => {
+        const parentBlock = dom.getParent(block.parentNode, dom.isBlock, root);
+        dom.remove(block);
+        if (parentBlock && dom.isEmpty(parentBlock)) {
+            dom.remove(parentBlock);
+        }
+    };
+    const backspaceDeleteIntoListCaret = (editor, isForward) => {
+        const dom = editor.dom;
+        const selectionStartElm = editor.selection.getStart();
+        const root = getClosestEditingHost(editor, selectionStartElm);
+        const block = dom.getParent(selectionStartElm, dom.isBlock, root);
+        if (block && dom.isEmpty(block, undefined, { checkRootAsContent: true })) {
+            const rng = normalizeRange(editor.selection.getRng());
+            const nextCaretContainer = findNextCaretContainer(editor, rng, isForward, root);
+            const otherLi = dom.getParent(nextCaretContainer, 'LI', root);
+            if (nextCaretContainer && otherLi && (isForward || !dom.isChildOf(nextCaretContainer, block))) {
+                const findValidElement = (element) => contains$2(['td', 'th', 'caption'], name(element));
+                const findRoot = (node) => node.dom === root;
+                const otherLiCell = closest$5(SugarElement.fromDom(otherLi), findValidElement, findRoot);
+                const caretCell = closest$5(SugarElement.fromDom(rng.startContainer), findValidElement, findRoot);
+                if (!equals(otherLiCell, caretCell, eq)) {
+                    return false;
+                }
+                editor.undoManager.transact(() => {
+                    const parentNode = otherLi.parentNode;
+                    removeBlock(dom, block, root);
+                    mergeWithAdjacentLists(dom, parentNode);
+                    editor.selection.select(nextCaretContainer, true);
+                    editor.selection.collapse(isForward);
+                });
+                return true;
+            }
+        }
+        return false;
+    };
+    const backspaceDeleteCaret$1 = (editor, isForward) => {
+        return backspaceDeleteFromListToListCaret(editor, isForward) || backspaceDeleteIntoListCaret(editor, isForward);
+    };
+    const hasListSelection = (editor) => {
+        const selectionStartElm = editor.selection.getStart();
+        const root = getClosestEditingHost(editor, selectionStartElm);
+        const startListParent = editor.dom.getParent(selectionStartElm, 'LI,DT,DD', root);
+        return isNonNullable(startListParent) || getSelectedListItems(editor).length > 0;
+    };
+    const backspaceDeleteRange$1 = (editor, isForward) => {
+        if (hasListSelection(editor)) {
+            editor.undoManager.transact(() => {
+                if (symulateDelete(editor, isForward, () => editor.execCommand('Delete'))) {
+                    normalizeLists(editor.dom, editor.getBody());
+                }
+            });
+            return true;
+        }
+        return false;
+    };
+    const backspaceDelete$c = (editor, isForward) => {
+        const selection = editor.selection;
+        return !isWithinNonEditableList$1(editor, selection.getNode()) && (selection.isCollapsed() ?
+            backspaceDeleteCaret$1(editor, isForward) : backspaceDeleteRange$1(editor, isForward));
+    };
+
     const blockPosition = (block, position) => ({
         block,
         position
@@ -25891,7 +29928,7 @@
     const getClosestHost = (root, scope) => {
         const isRoot = (node) => eq(node, root);
         const isHost = (node) => isTableCell$2(node) || isContentEditableTrue$3(node.dom);
-        return closest$4(scope, isHost, isRoot).filter(isElement$7).getOr(root);
+        return closest$5(scope, isHost, isRoot).filter(isElement$8).getOr(root);
     };
     const hasSameHost = (rootNode, blockBoundary) => {
         const root = SugarElement.fromDom(rootNode);
@@ -25899,11 +29936,11 @@
     };
     const isEditable$1 = (blockBoundary) => isContentEditableFalse$a(blockBoundary.from.block.dom) === false && isContentEditableFalse$a(blockBoundary.to.block.dom) === false;
     const hasValidBlocks = (blockBoundary) => {
-        const isValidBlock = (block) => isTextBlock$2(block) || hasBlockAttr(block.dom) || isListItem$1(block);
+        const isValidBlock = (block) => isTextBlock$3(block) || hasBlockAttr(block.dom) || isListItem$2(block);
         return isValidBlock(blockBoundary.from.block) && isValidBlock(blockBoundary.to.block);
     };
     const skipLastBr = (schema, rootNode, forward, blockPosition) => {
-        if (isBr$6(blockPosition.position.getNode()) && !isEmpty$2(schema, blockPosition.block)) {
+        if (isBr$7(blockPosition.position.getNode()) && !isEmpty$4(schema, blockPosition.block)) {
             return positionIn(false, blockPosition.block.dom).bind((lastPositionInBlock) => {
                 if (lastPositionInBlock.isEqual(blockPosition.position)) {
                     return fromPosition(forward, rootNode, lastPositionInBlock).bind((to) => getBlockPosition(rootNode, to));
@@ -25925,7 +29962,7 @@
     const read$1 = (schema, rootNode, forward, rng) => rng.collapsed ? readFromRange(schema, rootNode, forward, rng) : Optional.none();
 
     const getChildrenUntilBlockBoundary = (block, schema) => {
-        const children = children$1(block);
+        const children = children$2(block);
         return findIndex$2(children, (el) => schema.isBlock(name(el))).fold(constant(children), (index) => children.slice(0, index));
     };
     const extractChildren = (block, schema) => {
@@ -25935,28 +29972,28 @@
     };
     const removeEmptyRoot = (schema, rootNode, block) => {
         const parents = parentsAndSelf(block, rootNode);
-        return find$2(parents.reverse(), (element) => isEmpty$2(schema, element)).each(remove$8);
+        return find$2(parents.reverse(), (element) => isEmpty$4(schema, element)).each(remove$8);
     };
-    const isEmptyBefore = (schema, el) => filter$5(prevSiblings(el), (el) => !isEmpty$2(schema, el)).length === 0;
+    const isEmptyBefore = (schema, el) => filter$5(prevSiblings(el), (el) => !isEmpty$4(schema, el)).length === 0;
     const nestedBlockMerge = (rootNode, fromBlock, toBlock, schema, insertionPoint) => {
-        if (isEmpty$2(schema, toBlock)) {
+        if (isEmpty$4(schema, toBlock)) {
             fillWithPaddingBr(toBlock);
             return firstPositionIn(toBlock.dom);
         }
-        if (isEmptyBefore(schema, insertionPoint) && isEmpty$2(schema, fromBlock)) {
-            before$3(insertionPoint, SugarElement.fromTag('br'));
+        if (isEmptyBefore(schema, insertionPoint) && isEmpty$4(schema, fromBlock)) {
+            before$4(insertionPoint, SugarElement.fromTag('br'));
         }
         const position = prevPosition(toBlock.dom, CaretPosition.before(insertionPoint.dom));
         each$e(extractChildren(fromBlock, schema), (child) => {
-            before$3(insertionPoint, child);
+            before$4(insertionPoint, child);
         });
         removeEmptyRoot(schema, rootNode, fromBlock);
         return position;
     };
     const isInline = (schema, node) => schema.isInline(name(node));
     const sidelongBlockMerge = (rootNode, fromBlock, toBlock, schema) => {
-        if (isEmpty$2(schema, toBlock)) {
-            if (isEmpty$2(schema, fromBlock)) {
+        if (isEmpty$4(schema, toBlock)) {
+            if (isEmpty$4(schema, fromBlock)) {
                 const getInlineToBlockDescendants = (el) => {
                     const helper = (node, elements) => firstChild(node).fold(() => elements, (child) => isInline(schema, child) ? helper(child, elements.concat(shallow(child))) : elements);
                     return helper(el, []);
@@ -25987,7 +30024,7 @@
         positionIn(first, block.dom)
             .bind((position) => Optional.from(position.getNode()))
             .map(SugarElement.fromDom)
-            .filter(isBr$5)
+            .filter(isBr$6)
             .each(remove$8);
     };
     const mergeBlockInto = (rootNode, fromBlock, toBlock, schema) => {
@@ -25997,7 +30034,7 @@
     };
     const mergeBlocks = (rootNode, forward, block1, block2, schema) => forward ? mergeBlockInto(rootNode, block2, block1, schema) : mergeBlockInto(rootNode, block1, block2, schema);
 
-    const backspaceDelete$a = (editor, forward) => {
+    const backspaceDelete$b = (editor, forward) => {
         const rootNode = SugarElement.fromDom(editor.getBody());
         const position = read$1(editor.schema, rootNode.dom, forward, editor.selection.getRng())
             .map((blockBoundary) => () => {
@@ -26028,7 +30065,7 @@
     const isRawNodeInTable = (root, rawNode) => {
         const node = SugarElement.fromDom(rawNode);
         const isRoot = curry(eq, root);
-        return ancestor$4(node, isTableCell$2, isRoot).isSome();
+        return ancestor$5(node, isTableCell$2, isRoot).isSome();
     };
     const isSelectionInTable = (root, rng) => isRawNodeInTable(root, rng.startContainer) || isRawNodeInTable(root, rng.endContainer);
     const isEverythingSelected = (root, rng) => {
@@ -26042,12 +30079,12 @@
             editor.selection.setCursorLocation();
         });
     };
-    const deleteRange$2 = (editor) => {
+    const deleteRange$3 = (editor) => {
         const rootNode = SugarElement.fromDom(editor.getBody());
         const rng = editor.selection.getRng();
         return isEverythingSelected(rootNode, rng) ? emptyEditor(editor) : deleteRangeMergeBlocks(rootNode, editor.selection, editor.schema);
     };
-    const backspaceDelete$9 = (editor, _forward) => editor.selection.isCollapsed() ? Optional.none() : deleteRange$2(editor);
+    const backspaceDelete$a = (editor, _forward) => editor.selection.isCollapsed() ? Optional.none() : deleteRange$3(editor);
 
     const showCaret = (direction, editor, node, before, scrollIntoView) => 
     // TODO: Figure out a better way to handle this dependency
@@ -26065,7 +30102,7 @@
         return Optional.some(getNodeRange(node));
     };
     const renderCaretAtRange = (editor, range, scrollIntoView) => {
-        const normalizedRange = normalizeRange(1, editor.getBody(), range);
+        const normalizedRange = normalizeRange$2(1, editor.getBody(), range);
         const caretPosition = CaretPosition.fromRangeStart(normalizedRange);
         const caretPositionNode = caretPosition.getNode();
         if (isInlineFakeCaretTarget(caretPositionNode)) {
@@ -26142,7 +30179,7 @@
         }
         return Optional.none();
     };
-    const backspaceDelete$8 = (editor, forward) => deleteBoundaryText(editor, forward);
+    const backspaceDelete$9 = (editor, forward) => deleteBoundaryText(editor, forward);
 
     const getEdgeCefPosition = (editor, atStart) => {
         const root = editor.getBody();
@@ -26156,7 +30193,7 @@
                 || getEdgeCefPosition(editor, false).exists((pos) => pos.isEqual(CaretPosition.fromRangeEnd(rng))));
     };
 
-    const isCompoundElement = (node) => isNonNullable(node) && (isTableCell$2(SugarElement.fromDom(node)) || isListItem$1(SugarElement.fromDom(node)));
+    const isCompoundElement = (node) => isNonNullable(node) && (isTableCell$2(SugarElement.fromDom(node)) || isListItem$2(SugarElement.fromDom(node)));
     const DeleteAction = Adt.generate([
         { remove: ['element'] },
         { moveToElement: ['element'] },
@@ -26165,7 +30202,7 @@
     const isAtContentEditableBlockCaret = (forward, from) => {
         const elm = from.getNode(!forward);
         const caretLocation = forward ? 'after' : 'before';
-        return isElement$6(elm) && elm.getAttribute('data-mce-caret') === caretLocation;
+        return isElement$7(elm) && elm.getAttribute('data-mce-caret') === caretLocation;
     };
     const isDeleteFromCefDifferentBlocks = (root, forward, from, to, schema) => {
         const inSameBlock = (elm) => schema.isInline(elm.nodeName.toLowerCase()) && !isInSameBlock(from, to, root);
@@ -26174,7 +30211,7 @@
     const deleteEmptyBlockOrMoveToCef = (schema, root, forward, from, to) => {
         // TODO: TINY-8865 - This may not be safe to cast as Node below and alternative solutions need to be looked into
         const toCefElm = to.getNode(!forward);
-        return getParentBlock$2(SugarElement.fromDom(root), SugarElement.fromDom(from.getNode())).map((blockElm) => isEmpty$2(schema, blockElm) ? DeleteAction.remove(blockElm.dom) : DeleteAction.moveToElement(toCefElm)).orThunk(() => Optional.some(DeleteAction.moveToElement(toCefElm)));
+        return getParentBlock$2(SugarElement.fromDom(root), SugarElement.fromDom(from.getNode())).map((blockElm) => isEmpty$4(schema, blockElm) ? DeleteAction.remove(blockElm.dom) : DeleteAction.moveToElement(toCefElm)).orThunk(() => Optional.some(DeleteAction.moveToElement(toCefElm)));
     };
     const findCefPosition = (root, forward, from, schema) => fromPosition(forward, root, from).bind((to) => {
         if (isCompoundElement(to.getNode())) {
@@ -26231,7 +30268,7 @@
         }
     };
     const read = (root, forward, rng, schema) => {
-        const normalizedRange = normalizeRange(forward ? 1 : -1, root, rng);
+        const normalizedRange = normalizeRange$2(forward ? 1 : -1, root, rng);
         const from = CaretPosition.fromRangeStart(normalizedRange);
         const rootElement = SugarElement.fromDom(root);
         // TODO: TINY-8865 - This may not be safe to cast as Node below and alternative solutions need to be looked into
@@ -26314,7 +30351,7 @@
         }
         return true;
     };
-    const backspaceDelete$7 = (editor, forward) => {
+    const backspaceDelete$8 = (editor, forward) => {
         if (editor.selection.isCollapsed()) {
             return backspaceDeleteCaret(editor, forward);
         }
@@ -26323,72 +30360,12 @@
         }
     };
 
-    const isTextEndpoint = (endpoint) => endpoint.hasOwnProperty('text');
-    const isElementEndpoint = (endpoint) => endpoint.hasOwnProperty('marker');
-    const getBookmark = (range, createMarker) => {
-        const getEndpoint = (container, offset) => {
-            if (isText$b(container)) {
-                return { text: container, offset };
-            }
-            else {
-                const marker = createMarker();
-                const children = container.childNodes;
-                if (offset < children.length) {
-                    container.insertBefore(marker, children[offset]);
-                    return { marker, before: true };
-                }
-                else {
-                    container.appendChild(marker);
-                    return { marker, before: false };
-                }
-            }
-        };
-        const end = getEndpoint(range.endContainer, range.endOffset);
-        const start = getEndpoint(range.startContainer, range.startOffset);
-        return { start, end };
-    };
-    const resolveBookmark = (bm) => {
-        var _a, _b;
-        const { start, end } = bm;
-        const rng = new window.Range();
-        if (isTextEndpoint(start)) {
-            rng.setStart(start.text, start.offset);
-        }
-        else {
-            if (isElementEndpoint(start)) {
-                if (start.before) {
-                    rng.setStartBefore(start.marker);
-                }
-                else {
-                    rng.setStartAfter(start.marker);
-                }
-                (_a = start.marker.parentNode) === null || _a === void 0 ? void 0 : _a.removeChild(start.marker);
-            }
-        }
-        if (isTextEndpoint(end)) {
-            rng.setEnd(end.text, end.offset);
-        }
-        else {
-            if (isElementEndpoint(end)) {
-                if (end.before) {
-                    rng.setEndBefore(end.marker);
-                }
-                else {
-                    rng.setEndAfter(end.marker);
-                }
-                (_b = end.marker.parentNode) === null || _b === void 0 ? void 0 : _b.removeChild(end.marker);
-            }
-        }
-        return rng;
-    };
-
-    const backspaceDelete$6 = (editor, forward) => {
-        var _a;
+    const backspaceDelete$7 = (editor, forward) => {
         const dom = editor.dom;
         const startBlock = dom.getParent(editor.selection.getStart(), dom.isBlock);
         const endBlock = dom.getParent(editor.selection.getEnd(), dom.isBlock);
         const body = editor.getBody();
-        const startBlockName = (_a = startBlock === null || startBlock === void 0 ? void 0 : startBlock.nodeName) === null || _a === void 0 ? void 0 : _a.toLowerCase();
+        const startBlockName = startBlock?.nodeName?.toLowerCase();
         // Only act on single root div that is not empty
         if (startBlockName === 'div' && startBlock && endBlock && startBlock === body.firstChild && endBlock === body.lastChild && !dom.isEmpty(body)) {
             const wrapper = startBlock.cloneNode(false);
@@ -26401,7 +30378,7 @@
                 }
                 // Div was deleted by delete operation then lets restore it
                 if (body.firstChild !== startBlock) {
-                    const bookmark = getBookmark(editor.selection.getRng(), () => document.createElement('span'));
+                    const bookmark = createBookmark(editor.selection.getRng(), () => document.createElement('span'));
                     Array.from(body.childNodes).forEach((node) => wrapper.appendChild(node));
                     body.appendChild(wrapper);
                     editor.selection.setRng(resolveBookmark(bookmark));
@@ -26419,18 +30396,16 @@
             .bind((pos) => getChildNodeAtRelativeOffset(forward ? 0 : -1, pos))
             .map((elm) => () => editor.selection.select(elm));
     };
-    const backspaceDelete$5 = (editor, forward) => editor.selection.isCollapsed() ? deleteCaret$2(editor, forward) : Optional.none();
+    const backspaceDelete$6 = (editor, forward) => editor.selection.isCollapsed() ? deleteCaret$2(editor, forward) : Optional.none();
 
     const isText$2 = isText$b;
     const startsWithCaretContainer = (node) => isText$2(node) && node.data[0] === ZWSP$1;
     const endsWithCaretContainer = (node) => isText$2(node) && node.data[node.data.length - 1] === ZWSP$1;
     const createZwsp = (node) => {
-        var _a;
-        const doc = (_a = node.ownerDocument) !== null && _a !== void 0 ? _a : document;
+        const doc = node.ownerDocument ?? document;
         return doc.createTextNode(ZWSP$1);
     };
     const insertBefore$1 = (node) => {
-        var _a;
         if (isText$2(node.previousSibling)) {
             if (endsWithCaretContainer(node.previousSibling)) {
                 return node.previousSibling;
@@ -26451,12 +30426,11 @@
         }
         else {
             const newNode = createZwsp(node);
-            (_a = node.parentNode) === null || _a === void 0 ? void 0 : _a.insertBefore(newNode, node);
+            node.parentNode?.insertBefore(newNode, node);
             return newNode;
         }
     };
     const insertAfter$1 = (node) => {
-        var _a, _b;
         if (isText$2(node.nextSibling)) {
             if (startsWithCaretContainer(node.nextSibling)) {
                 return node.nextSibling;
@@ -26478,10 +30452,10 @@
         else {
             const newNode = createZwsp(node);
             if (node.nextSibling) {
-                (_a = node.parentNode) === null || _a === void 0 ? void 0 : _a.insertBefore(newNode, node.nextSibling);
+                node.parentNode?.insertBefore(newNode, node.nextSibling);
             }
             else {
-                (_b = node.parentNode) === null || _b === void 0 ? void 0 : _b.appendChild(newNode);
+                node.parentNode?.appendChild(newNode);
             }
             return newNode;
         }
@@ -26656,6 +30630,8 @@
         return readLocation(isInlineTarget, rootNode, from).bind(curry(findLocationSimple, forward))
             .orThunk(() => findLocationTraverse(forward, isInlineTarget, rootNode, fromLocation, pos));
     };
+    curry(findLocation$1, false);
+    curry(findLocation$1, true);
 
     const hasSelectionModifyApi = (editor) => {
         return isFunction(editor.selection.getSel().modify);
@@ -26693,7 +30669,7 @@
     const flip = (direction, positions) => direction === -1 /* HDirection.Backwards */ ? reverse(positions) : positions;
     const walk$1 = (direction, caretWalker, pos) => direction === 1 /* HDirection.Forwards */ ? caretWalker.next(pos) : caretWalker.prev(pos);
     const getBreakType = (scope, direction, currentPos, nextPos) => {
-        if (isBr$6(nextPos.getNode(direction === 1 /* HDirection.Forwards */))) {
+        if (isBr$7(nextPos.getNode(direction === 1 /* HDirection.Forwards */))) {
             return BreakType.Br;
         }
         else if (isInSameBlock(currentPos, nextPos) === false) {
@@ -26712,7 +30688,7 @@
             if (!nextPos) {
                 break;
             }
-            if (isBr$6(nextPos.getNode(false))) {
+            if (isBr$7(nextPos.getNode(false))) {
                 if (direction === 1 /* HDirection.Forwards */) {
                     return { positions: flip(direction, positions).concat([nextPos]), breakType: BreakType.Br, breakAt: Optional.some(nextPos) };
                 }
@@ -26779,7 +30755,7 @@
                 return clientRect;
             });
         };
-        if (isElement$6(node)) {
+        if (isElement$7(node)) {
             return toArrayWithNode(node.getClientRects());
         }
         else if (isText$b(node)) {
@@ -26895,21 +30871,39 @@
     const isAboveLine = (lineNumber) => (clientRect) => aboveLineNumber(lineNumber, clientRect);
     const isLine = (lineNumber) => (clientRect) => isLineNumber(lineNumber, clientRect);
 
+    const getClosestDetails = (dom, node) => Optional.from(dom.getParent(node, isDetails));
+
     const moveToRange = (editor, rng) => {
         editor.selection.setRng(rng);
         // Don't reuse the original range as TinyMCE will adjust it
         scrollRangeIntoView(editor, editor.selection.getRng());
     };
     const renderRangeCaretOpt = (editor, range, scrollIntoView) => Optional.some(renderRangeCaret(editor, range, scrollIntoView));
+    const getAbsPositionElement = (pos, direction) => {
+        const node = pos.getNode(direction === -1 /* HDirection.Backwards */);
+        return isNonNullable(node) && isAbsPositionedElement(node) ? Optional.some(node) : Optional.none();
+    };
+    const elementToRange = (editor, node) => {
+        const rng = editor.dom.createRng();
+        rng.selectNode(node);
+        return rng;
+    };
     const moveHorizontally = (editor, direction, range, isBefore, isAfter, isElement) => {
         const forwards = direction === 1 /* HDirection.Forwards */;
         const caretWalker = CaretWalker(editor.getBody());
         const getNextPosFn = curry(getVisualCaretPosition, forwards ? caretWalker.next : caretWalker.prev);
         const isBeforeFn = forwards ? isBefore : isAfter;
+        const dom = editor.dom;
         if (!range.collapsed) {
             const node = getSelectedNode(range);
             if (isElement(node)) {
-                return showCaret(direction, editor, node, direction === -1 /* HDirection.Backwards */, false);
+                if (isAbsPositionedElement(node)) {
+                    const caretPosition = getNormalizedRangeEndPoint(direction, editor.getBody(), range);
+                    return Optional.from(getNextPosFn(caretPosition)).map((next) => next.toRange());
+                }
+                else {
+                    return showCaret(direction, editor, node, direction === -1 /* HDirection.Backwards */, false);
+                }
             }
             else if (isCefAtEdgeSelected(editor)) {
                 const newRange = range.cloneRange();
@@ -26924,19 +30918,29 @@
         let nextCaretPosition = getNextPosFn(caretPosition);
         const rangeIsInContainerBlock = isRangeInCaretContainerBlock(range);
         if (!nextCaretPosition) {
-            return rangeIsInContainerBlock ? Optional.some(range) : Optional.none();
+            const tryingLeaveDetails = getClosestDetails(dom, caretPosition.container());
+            if (tryingLeaveDetails.isSome()) {
+                return tryingLeaveDetails.bind((details) => showCaret(direction, editor, details, !forwards, false));
+            }
+            else {
+                return rangeIsInContainerBlock ? Optional.some(range) : Optional.none();
+            }
         }
         else {
             nextCaretPosition = normalizePosition(forwards, nextCaretPosition);
         }
+        const leavingDetails = getClosestDetails(dom, caretPosition.container()).filter((details) => isDetails(forwards ? details.nextSibling : details.previousSibling) && !details.contains(nextCaretPosition.container()));
+        if (leavingDetails.isSome()) {
+            return leavingDetails.bind((details) => showCaret(direction, editor, details, !forwards, false));
+        }
         if (isBeforeFn(nextCaretPosition)) {
-            return showCaret(direction, editor, nextCaretPosition.getNode(!forwards), forwards, false);
+            return getAbsPositionElement(nextCaretPosition, direction).fold(() => showCaret(direction, editor, nextCaretPosition?.getNode(!forwards), forwards, false), (el) => Optional.some(elementToRange(editor, el)));
         }
         // Peek ahead for handling of ab|c<span cE=false> -> abc|<span cE=false>
         const peekCaretPosition = getNextPosFn(nextCaretPosition);
         if (peekCaretPosition && isBeforeFn(peekCaretPosition)) {
             if (isMoveInsideSameBlock(nextCaretPosition, peekCaretPosition)) {
-                return showCaret(direction, editor, peekCaretPosition.getNode(!forwards), forwards, false);
+                return getAbsPositionElement(nextCaretPosition, direction).fold(() => showCaret(direction, editor, peekCaretPosition.getNode(!forwards), forwards, false), (el) => Optional.some(elementToRange(editor, el)));
             }
         }
         if (rangeIsInContainerBlock) {
@@ -26944,13 +30948,41 @@
         }
         return Optional.none();
     };
-    const moveVertically = (editor, direction, range, isBefore, isAfter, isElement) => {
+    // Closed: end of the summary; open: end of the content, or of the last visible position of a trailing nested details
+    const getLastVisiblePositionIn = (details) => {
+        const lastChild = details.lastChild;
+        if (!details.open) {
+            return Optional.from(details.firstElementChild).bind(lastPositionIn);
+        }
+        return isDetails(lastChild) ? getLastVisiblePositionIn(lastChild) : lastPositionIn(details);
+    };
+    const getVisiblePositionIn = (forwards, details) => forwards ? firstPositionIn(details) : getLastVisiblePositionIn(details);
+    const getPositionBeyond = (forwards, root, node) => {
+        const sibling = forwards ? node.nextSibling : node.previousSibling;
+        return isDetails(sibling)
+            ? getVisiblePositionIn(forwards, sibling)
+            : navigate(forwards, root, forwards ? CaretPosition.after(node) : CaretPosition.before(node));
+    };
+    // From a fake caret beside a details (normalized to before/after it): move into the details or past its caret block.
+    // If there is nowhere to move to, the fake caret is kept in place.
+    const moveVerticallyBesideDetails = (editor, forwards, range, caretPosition) => {
+        const before = isBeforeDetails(caretPosition);
+        if (!before && !isAfterDetails(caretPosition)) {
+            return Optional.none();
+        }
+        const details = caretPosition.getNode(!before);
+        const sibling = forwards ? details.nextSibling : details.previousSibling;
+        const block = isCaretContainerBlock$1(sibling) ? sibling : details;
+        const target = before === forwards ? getVisiblePositionIn(forwards, details) : getPositionBeyond(forwards, editor.getBody(), block);
+        return target.fold(() => Optional.some(range), (pos) => renderRangeCaretOpt(editor, pos.toRange(), false));
+    };
+    const moveVertically$1 = (editor, direction, range, isBefore, isAfter, isElement) => {
         const caretPosition = getNormalizedRangeEndPoint(direction, editor.getBody(), range);
         const caretClientRect = last(caretPosition.getClientRects());
         const forwards = direction === VDirection.Down;
         const root = editor.getBody();
         if (!caretClientRect) {
-            return Optional.none();
+            return moveVerticallyBesideDetails(editor, forwards, range, caretPosition);
         }
         if (isCefAtEdgeSelected(editor)) {
             const caretPosition = forwards ? CaretPosition.fromRangeEnd(range) : CaretPosition.fromRangeStart(range);
@@ -27187,7 +31219,7 @@
             })));
         });
     };
-    const backspaceDelete$4 = (editor, caret, forward) => {
+    const backspaceDelete$5 = (editor, caret, forward) => {
         if (editor.selection.isCollapsed() && isInlineBoundariesEnabled(editor)) {
             const from = CaretPosition.fromRangeStart(editor.selection.getRng());
             return backspaceDeleteCollapsed(editor, caret, forward, from);
@@ -27237,7 +31269,7 @@
     };
     const isBrInEmptyElement = (editor, elm) => {
         const parentElm = elm.parentElement;
-        return isBr$6(elm) && !isNull(parentElm) && editor.dom.isEmpty(parentElm);
+        return isBr$7(elm) && !isNull(parentElm) && editor.dom.isEmpty(parentElm);
     };
     const isEmptyCaret = (elm) => isEmptyCaretFormatElement(SugarElement.fromDom(elm));
     const createCaretFormatAtStart = (editor, formatNodes) => {
@@ -27279,7 +31311,7 @@
         const rng = editor.selection.getRng();
         return rangeStartsAtStartOfTextContainer(rng) && rangeStartParentIsFormatElement(editor, rng) && rangeEndsAtOrAfterEndOfStartContainer(rng);
     };
-    const deleteRange$1 = (editor) => {
+    const deleteRange$2 = (editor) => {
         if (requiresDeleteRangeOverride(editor)) {
             const formatNodes = getFormatNodesAtStart(editor);
             return Optional.some(() => {
@@ -27291,8 +31323,8 @@
             return Optional.none();
         }
     };
-    const backspaceDelete$3 = (editor, forward) => editor.selection.isCollapsed() ? deleteCaret$1(editor, forward) : deleteRange$1(editor);
-    const hasAncestorInlineCaret = (elm, schema) => ancestor$2(elm, (node) => isCaretNode(node.dom), (el) => schema.isBlock(name(el)));
+    const backspaceDelete$4 = (editor, forward) => editor.selection.isCollapsed() ? deleteCaret$1(editor, forward) : deleteRange$2(editor);
+    const hasAncestorInlineCaret = (elm, schema) => ancestor$3(elm, (node) => isCaretNode(node.dom), (el) => schema.isBlock(name(el)));
     const hasAncestorInlineCaretAtStart = (editor) => hasAncestorInlineCaret(SugarElement.fromDom(editor.selection.getStart()), editor.schema);
     const requiresRefreshCaretOverride = (editor) => {
         const rng = editor.selection.getRng();
@@ -27329,18 +31361,18 @@
                 .bind((pos) => deleteElement(editor, forward, pos.getNode(!forward)));
         }
     };
-    const deleteRange = (editor, forward) => {
+    const deleteRange$1 = (editor, forward) => {
         const selectedNode = editor.selection.getNode();
         return isMedia$2(selectedNode) ? deleteElement(editor, forward, selectedNode) : Optional.none();
     };
-    const backspaceDelete$2 = (editor, forward) => editor.selection.isCollapsed() ? deleteCaret(editor, forward) : deleteRange(editor, forward);
+    const backspaceDelete$3 = (editor, forward) => editor.selection.isCollapsed() ? deleteCaret(editor, forward) : deleteRange$1(editor, forward);
 
-    const isEditable = (target) => closest$4(target, (elm) => isContentEditableTrue$3(elm.dom) || isContentEditableFalse$a(elm.dom))
+    const isEditable = (target) => closest$5(target, (elm) => isContentEditableTrue$3(elm.dom) || isContentEditableFalse$a(elm.dom))
         .exists((elm) => isContentEditableTrue$3(elm.dom));
-    const parseIndentValue = (value) => toInt(value !== null && value !== void 0 ? value : '').getOr(0);
+    const parseIndentValue = (value) => toInt(value ?? '').getOr(0);
     const getIndentStyleName = (useMargin, element) => {
         const indentStyleName = useMargin || isTable$1(element) ? 'margin' : 'padding';
-        const suffix = get$7(element, 'direction') === 'rtl' ? '-right' : '-left';
+        const suffix = get$8(element, 'direction') === 'rtl' ? '-right' : '-left';
         return indentStyleName + suffix;
     };
     const indentElement = (dom, command, useMargin, value, unit, element) => {
@@ -27361,31 +31393,84 @@
         const contentEditable = editor.dom.getContentEditable(block.dom);
         return contentEditable !== 'false' && intentValue > 0;
     });
+    const getCellContentBlocks = (editor, cell) => filter$5(fromDom$1(from(cell.dom.childNodes)), (child) => editor.dom.isBlock(child.dom));
     const canOutdent = (editor) => {
         const blocks = getBlocksToIndent(editor);
-        return !editor.mode.isReadOnly() && (blocks.length > 1 || validateBlocks(editor, blocks));
+        const indentedBlocks = bind$3(blocks, (block) => {
+            if (!isTableCell$3(block.dom)) {
+                return [block];
+            }
+            const inner = getCellContentBlocks(editor, block);
+            return inner.length > 0 ? inner : [block];
+        });
+        return !editor.mode.isReadOnly() && (blocks.length > 1 || validateBlocks(editor, indentedBlocks));
     };
-    const isListComponent = (el) => isList(el) || isListItem$1(el);
+    const canIndent = (editor) => !editor.mode.isReadOnly() && canIndent$1(editor);
+    const isListComponent = (el) => isList$1(el) || isListItem$2(el);
     const parentIsListComponent = (el) => parent(el).exists(isListComponent);
-    const getBlocksToIndent = (editor) => filter$5(fromDom$1(editor.selection.getSelectedBlocks()), (el) => !isListComponent(el) && !parentIsListComponent(el) && isEditable(el));
+    const wrapCellInlineContent = (editor, cell) => {
+        const { dom } = editor;
+        const children = filter$5(from(cell.childNodes), (child) => !isEmptyTextNode$1(child));
+        const blocks = [];
+        let run = [];
+        const flushRun = () => {
+            if (run.length > 0 && !forall(run, isBookmarkNode$1)) {
+                const wrapper = dom.create('p');
+                cell.insertBefore(wrapper, run[0]);
+                each$e(run, (n) => wrapper.appendChild(n));
+                blocks.push(wrapper);
+            }
+            run = [];
+        };
+        each$e(children, (c) => {
+            if (dom.isBlock(c)) {
+                flushRun();
+                blocks.push(c);
+            }
+            else {
+                run.push(c);
+            }
+        });
+        flushRun();
+        return blocks;
+    };
+    const getBlocksToIndent = (editor) => {
+        const selectedCells = getCellsFromEditor(editor);
+        return selectedCells.length === 0 ?
+            filter$5(fromDom$1(editor.selection.getSelectedBlocks()), (el) => !isListComponent(el) && !parentIsListComponent(el) && isEditable(el)) : selectedCells;
+    };
     const handle = (editor, command) => {
-        var _a, _b;
         if (editor.mode.isReadOnly()) {
             return;
         }
         const { dom } = editor;
         const indentation = getIndentation(editor);
-        const indentUnit = (_b = (_a = /[a-z%]+$/i.exec(indentation)) === null || _a === void 0 ? void 0 : _a[0]) !== null && _b !== void 0 ? _b : 'px';
+        const indentUnit = /[a-z%]+$/i.exec(indentation)?.[0] ?? 'px';
         const indentValue = parseIndentValue(indentation);
         const useMargin = shouldIndentUseMargin(editor);
         each$e(getBlocksToIndent(editor), (block) => {
-            indentElement(dom, command, useMargin, indentValue, indentUnit, block.dom);
+            if (isTableCell$3(block.dom)) {
+                const bm = editor.selection.getBookmark();
+                each$e(wrapCellInlineContent(editor, block.dom), (w) => {
+                    indentElement(dom, command, useMargin, indentValue, indentUnit, w);
+                });
+                editor.selection.moveToBookmark(bm);
+            }
+            else {
+                indentElement(dom, command, useMargin, indentValue, indentUnit, block.dom);
+            }
         });
+        if (command === 'indent') {
+            indentListSelection(editor);
+        }
+        else {
+            outdentListSelection(editor);
+        }
     };
     const indent = (editor) => handle(editor, 'indent');
     const outdent = (editor) => handle(editor, 'outdent');
 
-    const backspaceDelete$1 = (editor) => {
+    const backspaceDelete$2 = (editor) => {
         if (editor.selection.isCollapsed() && canOutdent(editor)) {
             const dom = editor.dom;
             const rng = editor.selection.getRng();
@@ -27398,18 +31483,28 @@
         return Optional.none();
     };
 
+    const deleteRange = (editor, forward) => {
+        const range = editor.selection.getRng();
+        const rng = normalize(range);
+        return isSelectionOverWholeHTMLElement(rng)
+            ? Optional.some(() => deleteElement$2(editor, forward, SugarElement.fromDom(range.startContainer.childNodes[range.startOffset])))
+            : Optional.none();
+    };
+    const backspaceDelete$1 = (editor, forward) => editor.selection.isCollapsed() ? Optional.none() : deleteRange(editor, forward);
+
     const findAction = (editor, caret, forward) => findMap([
-        backspaceDelete$1,
-        backspaceDelete$7,
-        backspaceDelete$8,
-        (editor, forward) => backspaceDelete$4(editor, caret, forward),
-        backspaceDelete$a,
-        backspaceDelete$b,
-        backspaceDelete$5,
         backspaceDelete$2,
+        backspaceDelete$8,
         backspaceDelete$9,
+        (editor, forward) => backspaceDelete$5(editor, caret, forward),
+        backspaceDelete$b,
+        backspaceDelete$d,
+        backspaceDelete$6,
         backspaceDelete$3,
-        backspaceDelete$6
+        backspaceDelete$a,
+        backspaceDelete$4,
+        backspaceDelete$7,
+        backspaceDelete$1,
     ], (item) => item(editor, forward))
         .filter((_) => editor.selection.isEditable());
     const deleteCommand = (editor, caret) => {
@@ -27422,6 +31517,9 @@
                 paddEmptyBody(editor);
             }
         }, call);
+        if (hasListSelection(editor)) {
+            normalizeLists(editor.dom, editor.getBody());
+        }
     };
     const forwardDeleteCommand = (editor, caret) => {
         const result = findAction(editor, caret, true);
@@ -27430,8 +31528,11 @@
                 execNativeForwardDeleteCommand(editor);
             }
         }, call);
+        if (hasListSelection(editor)) {
+            normalizeLists(editor.dom, editor.getBody());
+        }
     };
-    const setup$q = (editor, caret) => {
+    const setup$v = (editor, caret) => {
         editor.addCommand('delete', () => {
             deleteCommand(editor, caret);
         });
@@ -27454,8 +31555,8 @@
         const distY = Math.abs(touch.clientY - data.y);
         return distX > SIGNIFICANT_MOVE || distY > SIGNIFICANT_MOVE;
     };
-    const setup$p = (editor) => {
-        const startData = value$2();
+    const setup$u = (editor) => {
+        const startData = value$1();
         const longpressFired = Cell(false);
         const debounceLongpress = last$1((e) => {
             editor.dispatch('longpress', { ...e, type: 'longpress' });
@@ -27516,9 +31617,9 @@
         if (isText$b(node)) {
             return true;
         }
-        else if (isElement$6(node)) {
+        else if (isElement$7(node)) {
             return !isBlockElement(schema.getBlockElements(), node) && !isBookmarkNode$1(node) &&
-                !isTransparentBlock(schema, node) && !isNonHtmlElementRoot(node);
+                !isTransparentBlock(schema, node) && !isNonHtmlElementRoot(node) && !isTemplate(node);
         }
         else {
             return false;
@@ -27551,7 +31652,7 @@
         let tempNode;
         let bm = null;
         const forcedRootBlock = getForcedRootBlock(editor);
-        if (!startNode || !isElement$6(startNode)) {
+        if (!startNode || !isElement$7(startNode)) {
             return;
         }
         const rootNodeName = rootNode.nodeName.toLowerCase();
@@ -27561,7 +31662,7 @@
         // Firefox will automatically remove the last BR if you insert nodes next to it and add a BR back if you remove those siblings
         // and since the bookmark code inserts temporary nodes an new BR will be constantly removed and added and triggering a selection
         // change causing an infinite recursion. So we treat this special case on it's own.
-        if (rootNode.firstChild === rootNode.lastChild && isBr$6(rootNode.firstChild)) {
+        if (rootNode.firstChild === rootNode.lastChild && isBr$7(rootNode.firstChild)) {
             rootBlockNode = createRootBlock(editor);
             rootBlockNode.appendChild(createPaddingBr().dom);
             rootNode.replaceChild(rootBlockNode, rootNode.firstChild);
@@ -27572,7 +31673,7 @@
         // Wrap non block elements and text nodes
         let node = rootNode.firstChild;
         while (node) {
-            if (isElement$6(node)) {
+            if (isElement$7(node)) {
                 updateElement(schema, node);
             }
             if (isValidTarget(schema, node)) {
@@ -27585,7 +31686,7 @@
                 }
                 if (!rootBlockNode) {
                     if (!bm && editor.hasFocus()) {
-                        bm = getBookmark(editor.selection.getRng(), () => document.createElement('span'));
+                        bm = createBookmark(editor.selection.getRng(), () => document.createElement('span'));
                     }
                     // Firefox will remove the last BR element if you insert nodes next to it using DOM APIs like insertBefore
                     // so for that weird edge case we stop processing.
@@ -27620,13 +31721,12 @@
         rng.setEndBefore(br.dom);
         return rng;
     };
-    const setup$o = (editor) => {
+    const setup$t = (editor) => {
         editor.on('NodeChange', () => addRootBlocks(editor));
     };
 
     const hasClass = (checkClassName) => (node) => (' ' + node.attr('class') + ' ').indexOf(checkClassName) !== -1;
     const replaceMatchWithSpan = (editor, content, cls) => {
-        // eslint-disable-next-line prefer-arrow/prefer-arrow-functions
         return function (match) {
             const args = arguments, index = args[args.length - 2];
             const prevChar = index > 0 ? content.charAt(index - 1) : '';
@@ -27665,7 +31765,7 @@
             return matches !== null && matches[0].length === content.length;
         });
     };
-    const setup$n = (editor) => {
+    const setup$s = (editor) => {
         const contentEditableAttrName = 'contenteditable';
         const editClass = ' ' + Tools.trim(getEditableClass(editor)) + ' ';
         const nonEditClass = ' ' + Tools.trim(getNonEditableClass(editor)) + ' ';
@@ -27715,6 +31815,45 @@
         });
     };
 
+    const setupInputFiltering = (editor, protect) => {
+        editor.on('BeforeSetContent', (e) => {
+            each$e(protect, (pattern) => {
+                e.content = e.content.replace(pattern, (str) => {
+                    return '<!--mce:protected ' + escape(str) + '-->';
+                });
+            });
+        });
+    };
+    const setupOutputFiltering = (editor, protect) => {
+        editor.serializer.addNodeFilter('#comment', (nodes) => {
+            let i = nodes.length;
+            while (i--) {
+                const node = nodes[i];
+                const value = node.value;
+                if (value?.indexOf('mce:protected ') === 0) {
+                    const protectedHtml = unescape(value).substr(14);
+                    const valid = exists(protect, (pattern) => {
+                        const matches = protectedHtml.match(pattern);
+                        return matches !== null && matches[0].length === protectedHtml.length;
+                    });
+                    if (valid) {
+                        node.name = '#text';
+                        node.type = 3;
+                        node.raw = true;
+                        node.value = protectedHtml;
+                    }
+                    else {
+                        node.remove();
+                    }
+                }
+            }
+        });
+    };
+    const registerProtectedHtmlFilters = (editor, protect) => {
+        setupInputFiltering(editor, protect);
+        setupOutputFiltering(editor, protect);
+    };
+
     /**
      * This module shows the invisible block that the caret is currently in when contents is added to that block.
      */
@@ -27744,16 +31883,16 @@
             editor.undoManager.add();
         }
     };
-    const setup$m = (editor) => {
+    const setup$r = (editor) => {
         editor.on('keyup compositionstart', curry(handleBlockContainer, editor));
     };
 
     const isContentEditableFalse$3 = isContentEditableFalse$a;
     const moveToCeFalseHorizontally = (direction, editor, range) => moveHorizontally(editor, direction, range, isBeforeContentEditableFalse, isAfterContentEditableFalse, isContentEditableFalse$3);
     const moveToCeFalseVertically = (direction, editor, range) => {
-        const isBefore = (caretPosition) => isBeforeContentEditableFalse(caretPosition) || isBeforeTable(caretPosition);
-        const isAfter = (caretPosition) => isAfterContentEditableFalse(caretPosition) || isAfterTable(caretPosition);
-        return moveVertically(editor, direction, range, isBefore, isAfter, isContentEditableFalse$3);
+        const isBefore = (caretPosition) => isBeforeContentEditableFalse(caretPosition) || isBeforeTable(caretPosition) || isBeforeDetails(caretPosition);
+        const isAfter = (caretPosition) => isAfterContentEditableFalse(caretPosition) || isAfterTable(caretPosition) || isAfterDetails(caretPosition);
+        return moveVertically$1(editor, direction, range, isBefore, isAfter, isContentEditableFalse$3);
     };
     const createTextBlock = (editor) => {
         const textBlock = editor.dom.create(getForcedRootBlock(editor));
@@ -27775,7 +31914,7 @@
                     after$4(SugarElement.fromDom(pre), newBlock);
                 }
                 else {
-                    before$3(SugarElement.fromDom(pre), newBlock);
+                    before$4(SugarElement.fromDom(pre), newBlock);
                 }
                 editor.selection.select(newBlock.dom, true);
                 editor.selection.collapse();
@@ -27806,7 +31945,7 @@
         moveToRange(editor, newRange);
         return true;
     });
-    const moveV$4 = (editor, down) => getVerticalRange(editor, down).exists((newRange) => {
+    const moveV$5 = (editor, down) => getVerticalRange(editor, down).exists((newRange) => {
         moveToRange(editor, newRange);
         return true;
     });
@@ -27831,10 +31970,43 @@
         return true;
     });
 
+    const getClosestCetBlock = (position, root) => {
+        const isRoot = (el) => eq(el, root);
+        const isCet = (el) => isContentEditableTrue$3(el.dom);
+        const startNode = SugarElement.fromDom(position.container());
+        const closestCetBlock = closest$5(startNode, isCet, isRoot);
+        return closestCetBlock.filter((b) => !isRoot(b));
+    };
+    const moveVertically = (editor, position, down) => {
+        const getNextPosition = down ? getClosestPositionBelow : getClosestPositionAbove;
+        return getNextPosition(editor.getBody(), position).map((nextPosition) => nextPosition.toRange());
+    };
+    const moveToNextOrPreviousLine = (editor, down) => {
+        const startPosition = CaretPosition.fromRangeStart(editor.selection.getRng());
+        const endPosition = CaretPosition.fromRangeEnd(editor.selection.getRng());
+        const root = SugarElement.fromDom(editor.getBody());
+        /* I wasn't able to find a way to create a selection between two different contenteditable elements.
+          However I can't rule out that it is possible. So I am checking if both positions are in the same contenteditable element.
+          This is a defensive check to ensure selection integrity.
+        */
+        const closestCetBlock = flatten(lift2(getClosestCetBlock(startPosition, root), getClosestCetBlock(endPosition, root), (c1, c2) => eq(c1, c2) ? Optional.some(c1) : Optional.none()));
+        return closestCetBlock.fold(never, (cetBlock) => {
+            if ((down && isAtLastLine(cetBlock.dom, endPosition)) ||
+                (!down && isAtFirstLine(cetBlock.dom, startPosition))) {
+                return moveVertically(editor, down ? endPosition : startPosition, down).exists((newRange) => {
+                    moveToRange(editor, newRange);
+                    return true;
+                });
+            }
+            return false;
+        });
+    };
+    const moveV$4 = (editor, down) => moveToNextOrPreviousLine(editor, down);
+
     const isTarget = (node) => contains$2(['figcaption'], name(node));
     const getClosestTargetBlock = (pos, root, schema) => {
         const isRoot = curry(eq, root);
-        return closest$4(SugarElement.fromDom(pos.container()), (el) => schema.isBlock(name(el)), isRoot).filter(isTarget);
+        return closest$5(SugarElement.fromDom(pos.container()), (el) => schema.isBlock(name(el)), isRoot).filter(isTarget);
     };
     const isAtFirstOrLastLine = (root, forward, pos) => forward ? isAtLastLine(root.dom, pos) : isAtFirstLine(root.dom, pos);
     const moveCaretToNewEmptyLine = (editor, forward) => {
@@ -27936,7 +32108,7 @@
     const moveV$1 = (editor, down) => {
         const direction = down ? 1 : -1;
         const range = editor.selection.getRng();
-        return moveVertically(editor, direction, range, isBeforeMedia, isAfterMedia, isMedia$2).exists((newRange) => {
+        return moveVertically$1(editor, direction, range, isBeforeMedia, isAfterMedia, isMedia$2).exists((newRange) => {
             moveToRange(editor, newRange);
             return true;
         });
@@ -27950,8 +32122,8 @@
         return filterFirstLayer(scope, selector, always);
     };
     const filterFirstLayer = (scope, selector, predicate) => {
-        return bind$3(children$1(scope), (x) => {
-            if (is$1(x, selector)) {
+        return bind$3(children$2(scope), (x) => {
+            if (is$2(x, selector)) {
                 return predicate(x) ? [x] : [];
             }
             else {
@@ -27971,15 +32143,15 @@
         if (contains$2(tags, name(element))) {
             return Optional.some(element);
         }
-        const isRootOrUpperTable = (elm) => is$1(elm, 'table') || isRoot(elm);
-        return ancestor$3(element, tags.join(','), isRootOrUpperTable);
+        const isRootOrUpperTable = (elm) => is$2(elm, 'table') || isRoot(elm);
+        return ancestor$4(element, tags.join(','), isRootOrUpperTable);
     };
     /*
      * Identify the optional cell that element represents.
      */
     const cell = (element, isRoot) => lookup$1(['td', 'th'], element, isRoot);
     const cells = (ancestor) => firstLayer(ancestor, 'th,td');
-    const table = (element, isRoot) => closest$3(element, 'table', isRoot);
+    const table = (element, isRoot) => closest$4(element, 'table', isRoot);
 
     const adt = Adt.generate([
         { none: ['current'] },
@@ -28044,6 +32216,183 @@
         });
     };
 
+    var TagBoundaries = [
+        'body',
+        'p',
+        'div',
+        'article',
+        'aside',
+        'figcaption',
+        'figure',
+        'footer',
+        'header',
+        'nav',
+        'section',
+        'ol',
+        'ul',
+        'li',
+        'table',
+        'thead',
+        'tbody',
+        'tfoot',
+        'caption',
+        'tr',
+        'td',
+        'th',
+        'h1',
+        'h2',
+        'h3',
+        'h4',
+        'h5',
+        'h6',
+        'blockquote',
+        'pre',
+        'address'
+    ];
+
+    var DomUniverse = () => {
+        const clone = (element) => {
+            return SugarElement.fromDom(element.dom.cloneNode(false));
+        };
+        const document = (element) => documentOrOwner(element).dom;
+        const isBoundary = (element) => {
+            if (!isElement$8(element)) {
+                return false;
+            }
+            if (name(element) === 'body') {
+                return true;
+            }
+            return contains$2(TagBoundaries, name(element));
+        };
+        const isEmptyTag = (element) => {
+            if (!isElement$8(element)) {
+                return false;
+            }
+            return contains$2(['br', 'img', 'hr', 'input'], name(element));
+        };
+        const isNonEditable = (element) => isElement$8(element) && get$a(element, 'contenteditable') === 'false';
+        const comparePosition = (element, other) => {
+            return element.dom.compareDocumentPosition(other.dom);
+        };
+        const copyAttributesTo = (source, destination) => {
+            const as = clone$4(source);
+            setAll$1(destination, as);
+        };
+        const isSpecial = (element) => {
+            const tag = name(element);
+            return contains$2([
+                'script', 'noscript', 'iframe', 'noframes', 'noembed', 'title', 'style', 'textarea', 'xmp'
+            ], tag);
+        };
+        const getLanguage = (element) => isElement$8(element) ? getOpt(element, 'lang') : Optional.none();
+        return {
+            up: constant({
+                selector: ancestor$4,
+                closest: closest$4,
+                predicate: ancestor$5,
+                all: parents$1
+            }),
+            down: constant({
+                selector: descendants,
+                predicate: descendants$1
+            }),
+            styles: constant({
+                get: get$8,
+                getRaw: getRaw$1,
+                set: set$3,
+                remove: remove$7
+            }),
+            attrs: constant({
+                get: get$a,
+                set: set$5,
+                remove: remove$9,
+                copyTo: copyAttributesTo
+            }),
+            insert: constant({
+                before: before$4,
+                after: after$4,
+                afterAll: after$3,
+                append: append$1,
+                appendAll: append,
+                prepend: prepend,
+                wrap: wrap$2
+            }),
+            remove: constant({
+                unwrap: unwrap,
+                remove: remove$8
+            }),
+            create: constant({
+                nu: SugarElement.fromTag,
+                clone,
+                text: SugarElement.fromText
+            }),
+            query: constant({
+                comparePosition,
+                prevSibling: prevSibling,
+                nextSibling: nextSibling
+            }),
+            property: constant({
+                children: children$2,
+                name: name,
+                parent: parent,
+                document,
+                isText: isText$c,
+                isComment: isComment$1,
+                isElement: isElement$8,
+                isSpecial,
+                getLanguage,
+                getText: get$5,
+                setText: set$2,
+                isBoundary,
+                isEmptyTag,
+                isNonEditable
+            }),
+            eq: eq,
+            is: is$1
+        };
+    };
+
+    const point$1 = (element, offset) => ({
+        element,
+        offset
+    });
+
+    /**
+     * Return the last available cursor position in the node.
+     */
+    const toLast$1 = (universe, node) => {
+        if (universe.property().isText(node)) {
+            return point$1(node, universe.property().getText(node).length);
+        }
+        else {
+            const children = universe.property().children(node);
+            // keep descending if there are children.
+            return children.length > 0 ? toLast$1(universe, children[children.length - 1]) : point$1(node, children.length);
+        }
+    };
+    /**
+     * Descend down to a leaf node at the given offset.
+     */
+    const toLeaf$3 = (universe, element, offset) => {
+        const children = universe.property().children(element);
+        if (children.length > 0 && offset < children.length) {
+            return toLeaf$3(universe, children[offset], 0);
+        }
+        else if (children.length > 0 && universe.property().isElement(element) && children.length === offset) {
+            return toLast$1(universe, children[children.length - 1]);
+        }
+        else {
+            return point$1(element, offset);
+        }
+    };
+
+    const toLeaf$2 = toLeaf$3;
+
+    const universe = DomUniverse();
+    const toLeaf$1 = (element, offset) => {
+        return toLeaf$2(universe, element, offset);
+    };
+
     const imageId = generate('image');
     const getDragImage = (transfer) => {
         const dt = transfer;
@@ -28073,10 +32422,14 @@
     };
     const isInDragStartEvent = checkEvent(0 /* Event.Dragstart */);
 
-    const createEmptyFileList = () => Object.freeze({
-        length: 0,
-        item: (_) => null
-    });
+    const createEmptyFileList = () => {
+        const empty = [];
+        return Object.freeze({
+            length: 0,
+            item: (_) => null,
+            [Symbol.iterator]: () => empty[Symbol.iterator]()
+        });
+    };
 
     const modeId = generate('mode');
     const getMode = (transfer) => {
@@ -28229,7 +32582,6 @@
     };
     const setHtmlData = (dataTransfer, html) => dataTransfer.setData('text/html', html);
 
-    // eslint-disable-next-line max-len
     const deflate = (rect, delta) => ({
         left: rect.left - delta,
         top: rect.top - delta,
@@ -28276,7 +32628,7 @@
         // Since we can't determine if the caret is on the above or below line in a word wrap break we asume it's always
         // on the below/above line based on direction. This will make the caret jump one line if you are at the end of the last
         // line and moving down or at the beginning of the second line moving up.
-        if (startsWithWrapBreak(lineInfo) || (!isBr$6(pos.getNode()) && startsWithBrBreak(lineInfo))) {
+        if (startsWithWrapBreak(lineInfo) || (!isBr$7(pos.getNode()) && startsWithBrBreak(lineInfo))) {
             return !hasNextBreak(getPositionsUntil, scope, lineInfo);
         }
         else {
@@ -28308,7 +32660,7 @@
     };
     const renderBlock = (down, editor, table) => {
         editor.undoManager.transact(() => {
-            const insertFn = down ? after$4 : before$3;
+            const insertFn = down ? after$4 : before$4;
             const rng = insertEmptyLine(editor, SugarElement.fromDom(table), insertFn);
             moveToRange(editor, rng);
         });
@@ -28345,13 +32697,16 @@
         const selection = SimSelection.exact(cell, 0, cell, 0);
         return toNative(selection);
     };
+    const rowHasEditableCell = (cell) => {
+        return isCellEditable(cell) || siblings(cell).some((element) => isHTMLElement$1(element) && isCellEditable(element));
+    };
     const tabGo = (editor, isRoot, cell) => {
         return cell.fold(Optional.none, Optional.none, (_current, next) => {
             return first(next).map((cell) => {
                 return getCellFirstCursorPosition(cell);
             });
         }, (current) => {
-            if (editor.mode.isReadOnly() || !isCellInEditableTable(current)) {
+            if (editor.mode.isReadOnly() || !isCellInEditableTable(current) || !rowHasEditableCell(current)) {
                 return Optional.none();
             }
             editor.execCommand('mceTableInsertRowAfter');
@@ -28359,7 +32714,7 @@
             return tabForward(editor, isRoot, current);
         });
     };
-    const isCellInEditableTable = (cell) => closest$4(cell, isTag('table')).exists(isEditable$2);
+    const isCellInEditableTable = (cell) => closest$5(cell, isTag('table')).exists(isEditable$2);
     const tabForward = (editor, isRoot, cell) => tabGo(editor, isRoot, next(cell, isCellEditable));
     const tabBackward = (editor, isRoot, cell) => tabGo(editor, isRoot, prev(cell, isCellEditable));
     const isCellEditable = (cell) => isEditable$2(cell) || descendant(cell, isEditableHTMLElement);
@@ -28392,11 +32747,12 @@
 
     const executeKeydownOverride$4 = (editor, caret, evt) => {
         const isMac = Env.os.isMacOS() || Env.os.isiOS();
+        const isFirefox = Env.browser.isFirefox();
         execute([
             { keyCode: VK.RIGHT, action: action(moveH$2, editor, true) },
             { keyCode: VK.LEFT, action: action(moveH$2, editor, false) },
-            { keyCode: VK.UP, action: action(moveV$4, editor, false) },
-            { keyCode: VK.DOWN, action: action(moveV$4, editor, true) },
+            { keyCode: VK.UP, action: action(moveV$5, editor, false) },
+            { keyCode: VK.DOWN, action: action(moveV$5, editor, true) },
             ...(isMac ? [
                 { keyCode: VK.UP, action: action(selectToEndPoint, editor, false), metaKey: true, shiftKey: true },
                 { keyCode: VK.DOWN, action: action(selectToEndPoint, editor, true), metaKey: true, shiftKey: true }
@@ -28417,12 +32773,16 @@
             { keyCode: VK.RIGHT, ctrlKey: !isMac, altKey: isMac, action: action(moveNextWord, editor, caret) },
             { keyCode: VK.LEFT, ctrlKey: !isMac, altKey: isMac, action: action(movePrevWord, editor, caret) },
             { keyCode: VK.UP, action: action(moveV$3, editor, false) },
-            { keyCode: VK.DOWN, action: action(moveV$3, editor, true) }
+            { keyCode: VK.DOWN, action: action(moveV$3, editor, true) },
+            ...(isFirefox ? [
+                { keyCode: VK.UP, action: action(moveV$4, editor, false) },
+                { keyCode: VK.DOWN, action: action(moveV$4, editor, true) }
+            ] : [])
         ], evt).each((_) => {
             evt.preventDefault();
         });
     };
-    const setup$l = (editor, caret) => {
+    const setup$q = (editor, caret) => {
         editor.on('keydown', (evt) => {
             if (!evt.isDefaultPrevented()) {
                 executeKeydownOverride$4(editor, caret, evt);
@@ -28573,9 +32933,8 @@
     };
 
     const isPreviousCharContent = (dom, leaf) => {
-        var _a;
         // If at the start of the range, then we need to look backwards one more place. Otherwise we just need to look at the current text
-        const root = (_a = dom.getParent(leaf.container, dom.isBlock)) !== null && _a !== void 0 ? _a : dom.getRoot();
+        const root = dom.getParent(leaf.container, dom.isBlock) ?? dom.getRoot();
         return repeatLeft(dom, leaf.container, leaf.offset, (_element, offset) => offset === 0 ? -1 : offset, root).filter((spot) => {
             const char = spot.container.data.charAt(spot.offset - 1);
             return !isWhitespace(char);
@@ -28592,10 +32951,9 @@
         return getTriggerContext(editor.dom, rng, database).bind((context) => lookupWithContext(editor, getDatabase, context));
     };
     const lookupWithContext = (editor, getDatabase, context, fetchOptions = {}) => {
-        var _a;
         const database = getDatabase();
         const rng = editor.selection.getRng();
-        const startText = (_a = rng.startContainer.nodeValue) !== null && _a !== void 0 ? _a : '';
+        const startText = rng.startContainer.nodeValue ?? '';
         const autocompleters = filter$5(database.lookupByTrigger(context.trigger), (autocompleter) => context.text.length >= autocompleter.minChars && autocompleter.matches.getOrThunk(() => isStartOfWord(editor.dom))(context.range, startText, context.text));
         if (autocompleters.length === 0) {
             return Optional.none();
@@ -28617,323 +32975,11 @@
         });
     };
 
-    var SimpleResultType;
-    (function (SimpleResultType) {
-        SimpleResultType[SimpleResultType["Error"] = 0] = "Error";
-        SimpleResultType[SimpleResultType["Value"] = 1] = "Value";
-    })(SimpleResultType || (SimpleResultType = {}));
-    const fold$1 = (res, onError, onValue) => res.stype === SimpleResultType.Error ? onError(res.serror) : onValue(res.svalue);
-    const partition = (results) => {
-        const values = [];
-        const errors = [];
-        each$e(results, (obj) => {
-            fold$1(obj, (err) => errors.push(err), (val) => values.push(val));
-        });
-        return { values, errors };
-    };
-    const mapError = (res, f) => {
-        if (res.stype === SimpleResultType.Error) {
-            return { stype: SimpleResultType.Error, serror: f(res.serror) };
-        }
-        else {
-            return res;
-        }
-    };
-    const map = (res, f) => {
-        if (res.stype === SimpleResultType.Value) {
-            return { stype: SimpleResultType.Value, svalue: f(res.svalue) };
-        }
-        else {
-            return res;
-        }
-    };
-    const bind = (res, f) => {
-        if (res.stype === SimpleResultType.Value) {
-            return f(res.svalue);
-        }
-        else {
-            return res;
-        }
-    };
-    const bindError = (res, f) => {
-        if (res.stype === SimpleResultType.Error) {
-            return f(res.serror);
-        }
-        else {
-            return res;
-        }
-    };
-    const svalue = (v) => ({ stype: SimpleResultType.Value, svalue: v });
-    const serror = (e) => ({ stype: SimpleResultType.Error, serror: e });
-    const toResult = (res) => fold$1(res, Result.error, Result.value);
-    const fromResult = (res) => res.fold(serror, svalue);
-    const SimpleResult = {
-        fromResult,
-        toResult,
-        svalue,
-        partition,
-        serror,
-        bind,
-        bindError,
-        map,
-        mapError,
-        fold: fold$1
-    };
-
-    const formatObj = (input) => {
-        return isObject(input) && keys(input).length > 100 ? ' removed due to size' : JSON.stringify(input, null, 2);
-    };
-    const formatErrors = (errors) => {
-        const es = errors.length > 10 ? errors.slice(0, 10).concat([
-            {
-                path: [],
-                getErrorInfo: constant('... (only showing first ten failures)')
-            }
-        ]) : errors;
-        // TODO: Work out a better split between PrettyPrinter and SchemaError
-        return map$3(es, (e) => {
-            return 'Failed path: (' + e.path.join(' > ') + ')\n' + e.getErrorInfo();
-        });
-    };
-
-    const nu = (path, getErrorInfo) => {
-        return SimpleResult.serror([{
-                path,
-                // This is lazy so that it isn't calculated unnecessarily
-                getErrorInfo
-            }]);
-    };
-    const missingRequired = (path, key, obj) => nu(path, () => 'Could not find valid *required* value for "' + key + '" in ' + formatObj(obj));
-    const custom = (path, err) => nu(path, constant(err));
-
-    const value$1 = (validator) => {
-        const extract = (path, val) => {
-            return SimpleResult.bindError(validator(val), (err) => custom(path, err));
-        };
-        const toString = constant('val');
-        return {
-            extract,
-            toString
-        };
-    };
-    const anyValue$1 = value$1(SimpleResult.svalue);
-
-    const anyValue = constant(anyValue$1);
-    const typedValue = (validator, expectedType) => value$1((a) => {
-        const actualType = typeof a;
-        return validator(a) ? SimpleResult.svalue(a) : SimpleResult.serror(`Expected type: ${expectedType} but got: ${actualType}`);
-    });
-    const number = typedValue(isNumber, 'number');
-    const string = typedValue(isString, 'string');
-    const boolean = typedValue(isBoolean, 'boolean');
-    const functionProcessor = typedValue(isFunction, 'function');
-    // Test if a value can be copied by the structured clone algorithm and hence sendable via postMessage
-    // https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Structured_clone_algorithm
-    // from https://stackoverflow.com/a/32673910/7377237 with adjustments for typescript
-    const isPostMessageable = (val) => {
-        if (Object(val) !== val) { // Primitive value
-            return true;
-        }
-        switch ({}.toString.call(val).slice(8, -1)) { // Class
-            case 'Boolean':
-            case 'Number':
-            case 'String':
-            case 'Date':
-            case 'RegExp':
-            case 'Blob':
-            case 'FileList':
-            case 'ImageData':
-            case 'ImageBitmap':
-            case 'ArrayBuffer':
-                return true;
-            case 'Array':
-            case 'Object':
-                return Object.keys(val).every((prop) => isPostMessageable(val[prop]));
-            default:
-                return false;
-        }
-    };
-    value$1((a) => {
-        if (isPostMessageable(a)) {
-            return SimpleResult.svalue(a);
-        }
-        else {
-            return SimpleResult.serror('Expected value to be acceptable for sending via postMessage');
-        }
-    });
-
-    const required = () => ({ tag: "required" /* FieldPresenceTag.Required */, process: {} });
-    const defaultedThunk = (fallbackThunk) => ({ tag: "defaultedThunk" /* FieldPresenceTag.DefaultedThunk */, process: fallbackThunk });
-    const defaulted$1 = (fallback) => defaultedThunk(constant(fallback));
-    const asOption = () => ({ tag: "option" /* FieldPresenceTag.Option */, process: {} });
-
-    const field$1 = (key, newKey, presence, prop) => ({ tag: "field" /* FieldTag.Field */, key, newKey, presence, prop });
-    const fold = (value, ifField, ifCustom) => {
-        switch (value.tag) {
-            case "field" /* FieldTag.Field */:
-                return ifField(value.key, value.newKey, value.presence, value.prop);
-            case "custom" /* FieldTag.CustomField */:
-                return ifCustom(value.newKey, value.instantiator);
-        }
-    };
-
-    const mergeValues = (values, base) => values.length > 0 ? SimpleResult.svalue(deepMerge(base, merge$1.apply(undefined, values))) : SimpleResult.svalue(base);
-    const mergeErrors = (errors) => compose(SimpleResult.serror, flatten)(errors);
-    const consolidateObj = (objects, base) => {
-        const partition = SimpleResult.partition(objects);
-        return partition.errors.length > 0 ? mergeErrors(partition.errors) : mergeValues(partition.values, base);
-    };
-    const consolidateArr = (objects) => {
-        const partitions = SimpleResult.partition(objects);
-        return partitions.errors.length > 0 ? mergeErrors(partitions.errors) : SimpleResult.svalue(partitions.values);
-    };
-    const ResultCombine = {
-        consolidateObj,
-        consolidateArr
-    };
-
-    const requiredAccess = (path, obj, key, bundle) => 
-    // In required mode, if it is undefined, it is an error.
-    get$a(obj, key).fold(() => missingRequired(path, key, obj), bundle);
-    const fallbackAccess = (obj, key, fallback, bundle) => {
-        const v = get$a(obj, key).getOrThunk(() => fallback(obj));
-        return bundle(v);
-    };
-    const optionAccess = (obj, key, bundle) => bundle(get$a(obj, key));
-    const optionDefaultedAccess = (obj, key, fallback, bundle) => {
-        const opt = get$a(obj, key).map((val) => val === true ? fallback(obj) : val);
-        return bundle(opt);
-    };
-    const extractField = (field, path, obj, key, prop) => {
-        const bundle = (av) => prop.extract(path.concat([key]), av);
-        const bundleAsOption = (optValue) => optValue.fold(() => SimpleResult.svalue(Optional.none()), (ov) => {
-            const result = prop.extract(path.concat([key]), ov);
-            return SimpleResult.map(result, Optional.some);
-        });
-        switch (field.tag) {
-            case "required" /* FieldPresenceTag.Required */:
-                return requiredAccess(path, obj, key, bundle);
-            case "defaultedThunk" /* FieldPresenceTag.DefaultedThunk */:
-                return fallbackAccess(obj, key, field.process, bundle);
-            case "option" /* FieldPresenceTag.Option */:
-                return optionAccess(obj, key, bundleAsOption);
-            case "defaultedOptionThunk" /* FieldPresenceTag.DefaultedOptionThunk */:
-                return optionDefaultedAccess(obj, key, field.process, bundleAsOption);
-            case "mergeWithThunk" /* FieldPresenceTag.MergeWithThunk */: {
-                return fallbackAccess(obj, key, constant({}), (v) => {
-                    const result = deepMerge(field.process(obj), v);
-                    return bundle(result);
-                });
-            }
-        }
-    };
-    const extractFields = (path, obj, fields) => {
-        const success = {};
-        const errors = [];
-        // PERFORMANCE: We use a for loop here instead of Arr.each as this is a hot code path
-        for (const field of fields) {
-            fold(field, (key, newKey, presence, prop) => {
-                const result = extractField(presence, path, obj, key, prop);
-                SimpleResult.fold(result, (err) => {
-                    errors.push(...err);
-                }, (res) => {
-                    success[newKey] = res;
-                });
-            }, (newKey, instantiator) => {
-                success[newKey] = instantiator(obj);
-            });
-        }
-        return errors.length > 0 ? SimpleResult.serror(errors) : SimpleResult.svalue(success);
-    };
-    const objOf = (values) => {
-        const extract = (path, o) => extractFields(path, o, values);
-        const toString = () => {
-            const fieldStrings = map$3(values, (value) => fold(value, (key, _okey, _presence, prop) => key + ' -> ' + prop.toString(), (newKey, _instantiator) => 'state(' + newKey + ')'));
-            return 'obj{\n' + fieldStrings.join('\n') + '}';
-        };
-        return {
-            extract,
-            toString
-        };
-    };
-    const arrOf = (prop) => {
-        const extract = (path, array) => {
-            const results = map$3(array, (a, i) => prop.extract(path.concat(['[' + i + ']']), a));
-            return ResultCombine.consolidateArr(results);
-        };
-        const toString = () => 'array(' + prop.toString() + ')';
-        return {
-            extract,
-            toString
-        };
-    };
-
-    const extractValue = (label, prop, obj) => {
-        const res = prop.extract([label], obj);
-        return SimpleResult.mapError(res, (errs) => ({ input: obj, errors: errs }));
-    };
-    const asRaw = (label, prop, obj) => SimpleResult.toResult(extractValue(label, prop, obj));
-    const formatError = (errInfo) => {
-        return 'Errors: \n' + formatErrors(errInfo.errors).join('\n') +
-            '\n\nInput object: ' + formatObj(errInfo.input);
-    };
-
-    const field = field$1;
-    const requiredOf = (key, schema) => field(key, key, required(), schema);
-    const requiredString = (key) => requiredOf(key, string);
-    const requiredFunction = (key) => requiredOf(key, functionProcessor);
-    const optionOf = (key, schema) => field(key, key, asOption(), schema);
-    const optionString = (key) => optionOf(key, string);
-    const optionFunction = (key) => optionOf(key, functionProcessor);
-    const defaulted = (key, fallback) => field(key, key, defaulted$1(fallback), anyValue());
-    const defaultedOf = (key, fallback, schema) => field(key, key, defaulted$1(fallback), schema);
-    const defaultedNumber = (key, fallback) => defaultedOf(key, fallback, number);
-    const defaultedString = (key, fallback) => defaultedOf(key, fallback, string);
-    const defaultedBoolean = (key, fallback) => defaultedOf(key, fallback, boolean);
-    const defaultedFunction = (key, fallback) => defaultedOf(key, fallback, functionProcessor);
-    const defaultedArrayOf = (key, fallback, schema) => defaultedOf(key, fallback, arrOf(schema));
-
     const type = requiredString('type');
-    requiredString('name');
-    requiredString('label');
-    requiredString('text');
-    requiredString('title');
-    requiredString('icon');
-    requiredString('url');
-    const value = requiredString('value');
     const fetch$1 = requiredFunction('fetch');
-    requiredFunction('getSubmenuItems');
     const onAction = requiredFunction('onAction');
-    requiredFunction('onItemAction');
-    defaultedFunction('onSetup', () => noop);
-    optionString('name');
-    const optionalText = optionString('text');
-    optionString('role');
-    const optionalIcon = optionString('icon');
-    optionString('url');
-    optionString('tooltip');
-    optionString('label');
-    optionString('shortcut');
-    optionFunction('select');
-    const active = defaultedBoolean('active', false);
-    defaultedBoolean('borderless', false);
-    const enabled = defaultedBoolean('enabled', true);
-    defaultedBoolean('primary', false);
     const defaultedColumns = (num) => defaulted('columns', num);
-    const defaultedMeta = defaulted('meta', {});
-    defaultedFunction('onAction', noop);
-    const defaultedType = (type) => defaultedString('type', type);
 
-    objOf([
-        // Currently, autocomplete items don't support configuring type, active, disabled, meta
-        defaultedType('autocompleteitem'),
-        active,
-        enabled,
-        defaultedMeta,
-        value,
-        optionalText,
-        optionalIcon
-    ]);
     const autocompleterSchema = objOf([
         type,
         requiredString('trigger'),
@@ -29042,8 +33088,8 @@
         }, true); // Need to add this to the top so that it exectued before the silver keyboard event
         editor.on('remove', update.cancel);
     };
-    const setup$k = (editor) => {
-        const activeAutocompleter = value$2();
+    const setup$p = (editor) => {
+        const activeAutocompleter = value$1();
         const uiActive = Cell(false);
         const isActive = activeAutocompleter.isSet;
         const cancelIfNecessary = () => {
@@ -29133,7 +33179,7 @@
     const browser$1 = detect$1().browser;
     const isSafari = browser$1.isSafari();
     const emptyNodeContents = (node) => fillWithPaddingBr(SugarElement.fromDom(node));
-    const isEntireNodeSelected = (rng, node) => { var _a; return rng.startOffset === 0 && rng.endOffset === ((_a = node.textContent) === null || _a === void 0 ? void 0 : _a.length); };
+    const isEntireNodeSelected = (rng, node) => rng.startOffset === 0 && rng.endOffset === node.textContent?.length;
     const getParentDetailsElementAtPos = (dom, pos) => Optional.from(dom.getParent(pos.container(), 'details'));
     const isInDetailsElement = (dom, pos) => getParentDetailsElementAtPos(dom, pos).isSome();
     const getDetailsElements = (dom, rng) => {
@@ -29151,7 +33197,7 @@
     const isCaretInTheEndOf = (caretPos, element) => {
         return lastPositionIn(element).exists((pos) => {
             // Summary may or may not have a trailing BR
-            if (isBr$6(pos.getNode())) {
+            if (isBr$7(pos.getNode())) {
                 return prevPosition(element, pos).exists((pos2) => pos2.isEqual(caretPos)) || pos.isEqual(caretPos);
             }
             else {
@@ -29191,6 +33237,10 @@
         const isInPartiallySelectedSummary = (startInSummary || endInSummary) && !(startInSummary && endInSummary);
         return isInPartiallySelectedSummary || isPartiallySelectedDetailsElements;
     };
+    const getPosElement = (root, pos) => {
+        const container = SugarElement.fromDom(pos.container());
+        return isElement$8(container) ? container : parentElement(container).getOr(root);
+    };
     const shouldPreventDeleteIntoDetails = (editor, forward, granularity) => {
         const { dom, selection } = editor;
         const root = editor.getBody();
@@ -29199,8 +33249,8 @@
             const parentBlock = dom.getParent(caretPos.container(), dom.isBlock);
             const parentDetailsAtCaret = getParentDetailsElementAtPos(dom, caretPos);
             const inEmptyParentBlock = parentBlock && dom.isEmpty(parentBlock);
-            const isFirstBlock = isNull(parentBlock === null || parentBlock === void 0 ? void 0 : parentBlock.previousSibling);
-            const isLastBlock = isNull(parentBlock === null || parentBlock === void 0 ? void 0 : parentBlock.nextSibling);
+            const isFirstBlock = isNull(parentBlock?.previousSibling);
+            const isLastBlock = isNull(parentBlock?.nextSibling);
             // Pressing backspace or delete in an first or last empty block before or after details
             if (inEmptyParentBlock) {
                 const firstOrLast = forward ? isLastBlock : isFirstBlock;
@@ -29216,18 +33266,21 @@
             return navigate(forward, root, caretPos).fold(never, (pos) => {
                 const parentDetailsAtNewPos = getParentDetailsElementAtPos(dom, pos);
                 if (isInDetailsElement(dom, pos) && !equals(parentDetailsAtCaret, parentDetailsAtNewPos)) {
+                    const rootElm = SugarElement.fromDom(root);
+                    const sugarParentBlockOpt = Optional.from(parentBlock).map(SugarElement.fromDom);
+                    const caretHost = getClosestHost(rootElm, getPosElement(rootElm, caretPos));
+                    // Never delete across an editing host boundary, e.g. from a table cell into details outside the table
+                    if (!eq(caretHost, getClosestHost(rootElm, getPosElement(rootElm, pos)))) {
+                        return true;
+                    }
                     if (!forward) {
                         moveCaretToDetailsPos(editor, pos, false);
                     }
-                    if (parentBlock && inEmptyParentBlock) {
-                        if (forward && isFirstBlock) {
-                            return true;
-                        }
-                        else if (!forward && isLastBlock) {
-                            return true;
-                        }
-                        moveCaretToDetailsPos(editor, pos, forward);
-                        editor.dom.remove(parentBlock);
+                    if (inEmptyParentBlock) {
+                        sugarParentBlockOpt.each((sugarParentBlock) => {
+                            moveCaretToDetailsPos(editor, pos, forward);
+                            removeEmptyRoot(editor.schema, caretHost, sugarParentBlock);
+                        });
                     }
                     return true;
                 }
@@ -29271,17 +33324,17 @@
                 editor.undoManager.transact(() => {
                     // Wrap all summary children in a temporary container to execute Backspace/Delete there, then unwrap
                     const sel = selection.getSel();
-                    let { anchorNode, anchorOffset, focusNode, focusOffset } = sel !== null && sel !== void 0 ? sel : {};
+                    let { anchorNode, anchorOffset, focusNode, focusOffset } = sel ?? {};
                     const applySelection = () => {
                         if (isNonNullable(anchorNode) && isNonNullable(anchorOffset) && isNonNullable(focusNode) && isNonNullable(focusOffset)) {
-                            sel === null || sel === void 0 ? void 0 : sel.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+                            sel?.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
                         }
                     };
                     const updateSelection = () => {
-                        anchorNode = sel === null || sel === void 0 ? void 0 : sel.anchorNode;
-                        anchorOffset = sel === null || sel === void 0 ? void 0 : sel.anchorOffset;
-                        focusNode = sel === null || sel === void 0 ? void 0 : sel.focusNode;
-                        focusOffset = sel === null || sel === void 0 ? void 0 : sel.focusOffset;
+                        anchorNode = sel?.anchorNode;
+                        anchorOffset = sel?.anchorOffset;
+                        focusNode = sel?.focusNode;
+                        focusOffset = sel?.focusOffset;
                     };
                     const appendAllChildNodes = (from, to) => {
                         each$e(from.childNodes, (child) => {
@@ -29296,7 +33349,7 @@
                     applySelection();
                     // Manually perform deletion with modified granularities
                     if (granularity === 'word' || granularity === 'line') {
-                        sel === null || sel === void 0 ? void 0 : sel.modify('extend', forward ? 'right' : 'left', granularity);
+                        sel?.modify('extend', forward ? 'right' : 'left', granularity);
                     }
                     if (!selection.isCollapsed() && isEntireNodeSelected(selection.getRng(), container)) {
                         emptyNodeContents(node);
@@ -29319,32 +33372,6 @@
     const backspaceDelete = (editor, forward, granularity) => shouldPreventDeleteAction(editor, forward, granularity) || isSafari && handleDeleteActionSafari(editor, forward, granularity)
         ? Optional.some(noop) : Optional.none();
 
-    const createAndFireInputEvent = (eventType) => (editor, inputType, specifics = {}) => {
-        const target = editor.getBody();
-        const overrides = {
-            bubbles: true,
-            composed: true,
-            data: null,
-            isComposing: false,
-            detail: 0,
-            view: null,
-            target,
-            currentTarget: target,
-            eventPhase: Event.AT_TARGET,
-            originalTarget: target,
-            explicitOriginalTarget: target,
-            isTrusted: false,
-            srcElement: target,
-            cancelable: false,
-            preventDefault: noop,
-            inputType
-        };
-        const input = clone$2(new InputEvent(eventType));
-        return editor.dispatch(eventType, { ...input, ...overrides, ...specifics });
-    };
-    const fireInputEvent = createAndFireInputEvent('input');
-    const fireBeforeInputEvent = createAndFireInputEvent('beforeinput');
-
     const platform$2 = detect$1();
     const os = platform$2.os;
     const isMacOSOriOS = os.isMacOS() || os.isiOS();
@@ -29363,15 +33390,15 @@
             }
         };
         executeWithDelayedAction([
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$1, editor) },
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$7, editor, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$7, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$2, editor) },
             { keyCode: VK.BACKSPACE, action: action(backspaceDelete$8, editor, false) },
             { keyCode: VK.DELETE, action: action(backspaceDelete$8, editor, true) },
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$4, editor, caret, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$4, editor, caret, true) },
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$b, editor, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$b, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$9, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$9, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$5, editor, caret, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$5, editor, caret, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$d, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$d, editor, true) },
             { keyCode: VK.BACKSPACE, action: action(backspaceDelete, editor, false, unmodifiedGranularity) },
             { keyCode: VK.DELETE, action: action(backspaceDelete, editor, true, unmodifiedGranularity) },
             ...isMacOSOriOS ? [
@@ -29382,18 +33409,20 @@
                 { keyCode: VK.BACKSPACE, ctrlKey: true, action: action(backspaceDelete, editor, false, getModifiedGranularity(true)) },
                 { keyCode: VK.DELETE, ctrlKey: true, action: action(backspaceDelete, editor, true, getModifiedGranularity(true)) }
             ],
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$5, editor, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$5, editor, true) },
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$2, editor, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$2, editor, true) },
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$9, editor, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$9, editor, true) },
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$a, editor, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$a, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$6, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$6, editor, true) },
             { keyCode: VK.BACKSPACE, action: action(backspaceDelete$3, editor, false) },
             { keyCode: VK.DELETE, action: action(backspaceDelete$3, editor, true) },
-            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$6, editor, false) },
-            { keyCode: VK.DELETE, action: action(backspaceDelete$6, editor, true) }
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$a, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$a, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$b, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$b, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$4, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$4, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$7, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$7, editor, true) },
+            { keyCode: VK.BACKSPACE, action: action(backspaceDelete$1, editor, false) },
+            { keyCode: VK.DELETE, action: action(backspaceDelete$1, editor, true) },
         ], evt)
             .filter((_) => editor.selection.isEditable())
             .each((applyAction) => {
@@ -29405,7 +33434,7 @@
             }
         });
     };
-    const executeKeyupOverride = (editor, evt, isBackspaceKeydown) => execute([
+    const executeKeyupOverride = (editor, evt, isBackspaceKeydown, formatNodes) => execute([
         { keyCode: VK.BACKSPACE, action: action(paddEmptyElement, editor) },
         { keyCode: VK.DELETE, action: action(paddEmptyElement, editor) },
         ...isMacOSOriOS ? [
@@ -29417,38 +33446,65 @@
             ...isBackspaceKeydown ? [{
                     // Firefox detects macOS Command key code as "Command" not "Meta"
                     keyCode: isFirefox ? 224 : 91,
-                    action: action(refreshCaret, editor)
+                    action: action(() => {
+                        updateCaretFormat(editor, formatNodes);
+                        return refreshCaret(editor);
+                    })
                 }] : []
         ] : [
             { keyCode: VK.BACKSPACE, ctrlKey: true, action: action(refreshCaret, editor) },
             { keyCode: VK.DELETE, ctrlKey: true, action: action(refreshCaret, editor) }
         ]
     ], evt);
-    const setup$j = (editor, caret) => {
+    const setup$o = (editor, caret) => {
         // track backspace keydown state for emulating Meta + Backspace keyup detection on macOS
         let isBackspaceKeydown = false;
-        editor.on('keydown', (evt) => {
-            isBackspaceKeydown = evt.keyCode === VK.BACKSPACE;
-            if (!evt.isDefaultPrevented()) {
-                executeKeydownOverride$3(editor, caret, evt);
-            }
+        let formatNodes = [];
+        editor.on('init', () => {
+            editor.on('keydown', (evt) => {
+                isBackspaceKeydown = evt.keyCode === VK.BACKSPACE;
+                formatNodes = getFormatNodesAtStart(editor);
+                if (!evt.isDefaultPrevented()) {
+                    executeKeydownOverride$3(editor, caret, evt);
+                }
+            });
+            editor.on('keyup', (evt) => {
+                if (!evt.isDefaultPrevented()) {
+                    executeKeyupOverride(editor, evt, isBackspaceKeydown, formatNodes);
+                    formatNodes.length = 0;
+                }
+                isBackspaceKeydown = false;
+            });
         });
-        editor.on('keyup', (evt) => {
-            if (!evt.isDefaultPrevented()) {
-                executeKeyupOverride(editor, evt, isBackspaceKeydown);
+    };
+
+    const reduceFontStyleNesting = (block, node) => {
+        const blockSugar = SugarElement.fromDom(block);
+        const nodeSugar = SugarElement.fromDom(node);
+        const isSpan = isTag('span');
+        const isEndBlock = curry(eq, blockSugar);
+        const hasFontSize = (element) => isElement$8(element) && getRaw$1(element, 'font-size').isSome();
+        const elementsWithFontSize = [
+            ...(hasFontSize(nodeSugar) ? [nodeSugar] : []),
+            ...ancestors$1(nodeSugar, hasFontSize, isEndBlock)
+        ];
+        each$e(elementsWithFontSize.slice(1), (element) => {
+            remove$7(element, 'font-size');
+            remove$9(element, 'data-mce-style');
+            if (isSpan(element) && hasNone(element)) {
+                unwrap(element);
             }
-            isBackspaceKeydown = false;
         });
     };
 
     const firstNonWhiteSpaceNodeSibling = (node) => {
         while (node) {
-            if (isElement$6(node) || (isText$b(node) && node.data && /[\r\n\s]/.test(node.data))) {
-                return node;
+            if (isElement$7(node) || (isText$b(node) && node.data && /[\r\n\s]/.test(node.data))) {
+                return Optional.from(SugarElement.fromDom(node));
             }
             node = node.nextSibling;
         }
-        return null;
+        return Optional.none();
     };
     const moveToCaretPosition = (editor, root) => {
         const dom = editor.dom;
@@ -29456,11 +33512,21 @@
         if (!root) {
             return;
         }
-        if (/^(LI|DT|DD)$/.test(root.nodeName)) {
-            const firstChild = firstNonWhiteSpaceNodeSibling(root.firstChild);
-            if (firstChild && /^(UL|OL|DL)$/.test(firstChild.nodeName)) {
-                root.insertBefore(dom.doc.createTextNode(nbsp), root.firstChild);
-            }
+        if (isListItem$2(SugarElement.fromDom(root))) {
+            const findFirstList = (e) => isList$1(e) ? Optional.from(e) : descendant$2(e, isList$1);
+            const isEmpty = (e) => dom.isEmpty(e.dom);
+            firstNonWhiteSpaceNodeSibling(root.firstChild).each((firstChild) => {
+                findFirstList(firstChild).fold(() => {
+                    if (isEmpty(firstChild)) {
+                        const element = toLeaf$1(firstChild, 0).element;
+                        if (isElement$8(element) && !isBr$6(element)) {
+                            append$1(element, SugarElement.fromHtml('<br data-mce-bogus="1" />'));
+                        }
+                    }
+                }, (firstList) => {
+                    before$4(firstList, SugarElement.fromText(nbsp));
+                });
+            });
         }
         const rng = dom.createRng();
         root.normalize();
@@ -29488,7 +33554,7 @@
             }
         }
         else {
-            if (isBr$6(root)) {
+            if (isBr$7(root)) {
                 if (root.nextSibling && dom.isBlock(root.nextSibling)) {
                     rng.setStartBefore(root);
                     rng.setEndBefore(root);
@@ -29530,7 +33596,7 @@
     };
     const isListItemParentBlock = (editor) => {
         return getParentBlock$1(editor).filter((elm) => {
-            return isListItem$1(SugarElement.fromDom(elm));
+            return isListItem$2(SugarElement.fromDom(elm));
         }).isSome();
     };
     const emptyBlock = (elm) => {
@@ -29607,6 +33673,10 @@
                     }
                 }
             } while ((node = node.parentNode) && node !== editableRoot);
+            // Not omitting font sizes of list items otherwise their font size doesn't match its content
+            if (block.nodeName !== 'LI') {
+                reduceFontStyleNesting(block, caretNode);
+            }
         }
         setForcedBlockAttrs(editor, block);
         emptyBlock(caretNode);
@@ -29630,7 +33700,6 @@
         editor.dom.isEmpty(element) &&
         isAtDetailsEdge(editor.getBody(), element, (el) => has$2(editor.schema.getTextBlockElements(), el.nodeName.toLowerCase()));
     const insertNewLine = (editor, createNewBlock, parentBlock) => {
-        var _a, _b, _c;
         const newBlock = createNewBlock(getForcedRootBlock(editor));
         const root = getDetailsRoot(editor, parentBlock);
         if (!root) {
@@ -29639,7 +33708,7 @@
         editor.dom.insertAfter(newBlock, root);
         moveToCaretPosition(editor, newBlock);
         // TODO: This now only works with our Accordions not details with multiple root level children should we support that
-        if (((_c = (_b = (_a = parentBlock.parentElement) === null || _a === void 0 ? void 0 : _a.childNodes) === null || _b === void 0 ? void 0 : _b.length) !== null && _c !== void 0 ? _c : 0) > 1) {
+        if ((parentBlock.parentElement?.childNodes?.length ?? 0) > 1) {
             editor.dom.remove(parentBlock);
         }
     };
@@ -29648,11 +33717,10 @@
         return elm.firstChild && elm.firstChild.nodeName === name;
     };
     const isFirstChild = (elm) => {
-        var _a;
-        return ((_a = elm.parentNode) === null || _a === void 0 ? void 0 : _a.firstChild) === elm;
+        return elm.parentNode?.firstChild === elm;
     };
     const hasParent = (elm, parentName) => {
-        const parentNode = elm === null || elm === void 0 ? void 0 : elm.parentNode;
+        const parentNode = elm?.parentNode;
         return isNonNullable(parentNode) && parentNode.nodeName === parentName;
     };
     const isListBlock = (elm) => {
@@ -29672,7 +33740,7 @@
         let node = containerBlock[first ? 'firstChild' : 'lastChild'];
         // Find first/last element since there might be whitespace there
         while (node) {
-            if (isElement$6(node)) {
+            if (isElement$7(node)) {
                 break;
             }
             node = node[first ? 'nextSibling' : 'previousSibling'];
@@ -29691,9 +33759,9 @@
         if (isNestedList(containerBlock)) {
             newBlockName = 'LI';
         }
-        const parentBlockStyles = isListItem(parentBlock) ? getStyles(parentBlock) : undefined;
-        let newBlock = isListItem(parentBlock) && parentBlockStyles
-            ? createNewBlock(newBlockName, { style: getStyles(parentBlock) })
+        const parentBlockStyles = isListItem(parentBlock) && newBlockName === 'LI' ? getStyles(parentBlock) : '';
+        let newBlock = isNotEmpty(parentBlockStyles)
+            ? createNewBlock(newBlockName, { style: parentBlockStyles })
             : createNewBlock(newBlockName);
         if (isFirstOrLastLi(containerBlock, parentBlock, true) && isFirstOrLastLi(containerBlock, parentBlock, false)) {
             if (hasParent(containerBlock, 'LI')) {
@@ -29743,7 +33811,7 @@
                 newBlock = fragment.firstChild;
                 dom.insertAfter(fragment, containerBlock);
                 each$e(previousChildren, (child) => prepend(SugarElement.fromDom(newBlock), child));
-                if (parentBlockStyles) {
+                if (isNotEmpty(parentBlockStyles)) {
                     newBlock.setAttribute('style', parentBlockStyles);
                 }
             }
@@ -29785,7 +33853,6 @@
     };
     // Remove the first empty inline element of the block so this: <p><b><em></em></b>x</p> becomes this: <p>x</p>
     const trimInlineElementsOnLeftSideOfBlock = (dom, nonEmptyElementsMap, block) => {
-        var _a;
         const firstChilds = [];
         if (!block) {
             return;
@@ -29796,14 +33863,14 @@
             if (dom.isBlock(currentNode)) {
                 return;
             }
-            if (isElement$6(currentNode) && !nonEmptyElementsMap[currentNode.nodeName.toLowerCase()]) {
+            if (isElement$7(currentNode) && !nonEmptyElementsMap[currentNode.nodeName.toLowerCase()]) {
                 firstChilds.push(currentNode);
             }
         }
         let i = firstChilds.length;
         while (i--) {
             currentNode = firstChilds[i];
-            if (!currentNode.hasChildNodes() || (currentNode.firstChild === currentNode.lastChild && ((_a = currentNode.firstChild) === null || _a === void 0 ? void 0 : _a.nodeValue) === '')) {
+            if (!currentNode.hasChildNodes() || (currentNode.firstChild === currentNode.lastChild && currentNode.firstChild?.nodeValue === '')) {
                 dom.remove(currentNode);
             }
             else {
@@ -29842,9 +33909,8 @@
     };
     // Wraps any text nodes or inline elements in the specified forced root block name
     const wrapSelfAndSiblingsInDefaultBlock = (editor, newBlockName, rng, container, offset) => {
-        var _a, _b;
         const dom = editor.dom;
-        const editableRoot = (_a = getEditableRoot(dom, container)) !== null && _a !== void 0 ? _a : dom.getRoot();
+        const editableRoot = getEditableRoot(dom, container) ?? dom.getRoot();
         // Not in a block element or in a table cell or caption
         let parentBlock = dom.getParent(container, dom.isBlock);
         if (!parentBlock || !canSplitBlock(dom, parentBlock)) {
@@ -29868,7 +33934,7 @@
                 startNode = node;
                 node = node.previousSibling;
             }
-            const startNodeName = (_b = startNode === null || startNode === void 0 ? void 0 : startNode.parentElement) === null || _b === void 0 ? void 0 : _b.nodeName;
+            const startNodeName = startNode?.parentElement?.nodeName;
             if (startNode && startNodeName && editor.schema.isValidChild(startNodeName, newBlockName.toLowerCase())) {
                 // This should never be null since we check it above
                 const startNodeParent = startNode.parentNode;
@@ -29896,7 +33962,7 @@
         block.normalize(); // Remove empty text nodes that got left behind by the extract
         // Check if the block is empty or contains a floated last child
         const lastChild = block.lastChild;
-        if (!lastChild || isElement$6(lastChild) && (/^(left|right)$/gi.test(dom.getStyle(lastChild, 'float', true)))) {
+        if (!lastChild || isElement$7(lastChild) && (/^(left|right)$/gi.test(dom.getStyle(lastChild, 'float', true)))) {
             dom.add(block, 'br');
         }
     };
@@ -29941,7 +34007,7 @@
                 return true;
             }
             // If the caret if before the first element in parentBlock
-            if (start && isElement$6(container) && container === parentBlock.firstChild) {
+            if (start && isElement$7(container) && container === parentBlock.firstChild) {
                 return true;
             }
             // Caret can be before/after a table or a hr
@@ -29964,7 +34030,7 @@
             }
             let node;
             while ((node = walker.current())) {
-                if (isElement$6(node)) {
+                if (isElement$7(node)) {
                     // Ignore bogus elements
                     if (!node.getAttribute('data-mce-bogus')) {
                         // Keep empty elements like <img /> <input /> but not trailing br:s like <p>text|<br></p>
@@ -29985,6 +34051,16 @@
                 }
             }
             return true;
+        };
+        const isInsideLiBeforeAList = (newBlock) => {
+            const nextSibling$1 = firstChild(newBlock).bind(nextSibling);
+            return isListItem$2(newBlock) && nextSibling$1.exists(isList$1);
+        };
+        const trimEmptySpacesInLeftLeaf = (newBlock) => {
+            const leaf = toLeaf$1(SugarElement.fromDom(newBlock), 0).element;
+            if (isText$c(leaf) && isWhitespaceText(leaf.dom.data)) {
+                leaf.dom.remove();
+            }
         };
         const insertNewBlockAfter = () => {
             let block;
@@ -30016,7 +34092,7 @@
         const shiftKey = !!(evt && evt.shiftKey);
         const ctrlKey = !!(evt && evt.ctrlKey);
         // Resolve node index
-        if (isElement$6(container) && container.hasChildNodes() && !collapsedAndCef) {
+        if (isElement$7(container) && container.hasChildNodes() && !collapsedAndCef) {
             isAfterLastNodeInContainer = offset > container.childNodes.length - 1;
             container = container.childNodes[Math.min(offset, container.childNodes.length - 1)] || container;
             if (isAfterLastNodeInContainer && isText$b(container)) {
@@ -30040,7 +34116,7 @@
         }
         // Find parent block and setup empty block paddings
         let parentBlock = dom.getParent(container, dom.isBlock) || dom.getRoot();
-        containerBlock = isNonNullable(parentBlock === null || parentBlock === void 0 ? void 0 : parentBlock.parentNode) ? dom.getParent(parentBlock.parentNode, dom.isBlock) : null;
+        containerBlock = isNonNullable(parentBlock?.parentNode) ? dom.getParent(parentBlock.parentNode, dom.isBlock) : null;
         // Setup block names
         parentBlockName = parentBlock ? parentBlock.nodeName.toUpperCase() : ''; // IE < 9 & HTML5
         const containerBlockName = containerBlock ? containerBlock.nodeName.toUpperCase() : ''; // IE < 9 & HTML5
@@ -30051,11 +34127,11 @@
             containerBlock = liBlock.parentNode;
             parentBlockName = containerBlockName;
         }
-        if (isElement$6(containerBlock) && isLastEmptyBlockInDetails(editor, shiftKey, parentBlock)) {
+        if (isElement$7(containerBlock) && isLastEmptyBlockInDetails(editor, shiftKey, parentBlock)) {
             return insertNewLine(editor, createNewBlock$1, parentBlock);
         }
         // Handle enter in list item
-        if (/^(LI|DT|DD)$/.test(parentBlockName) && isElement$6(containerBlock)) {
+        if (/^(LI|DT|DD)$/.test(parentBlockName) && isElement$7(containerBlock)) {
             // Handle enter inside an empty list item
             if (dom.isEmpty(parentBlock)) {
                 insert$4(editor, createNewBlock$1, containerBlock, parentBlock, newBlockName);
@@ -30074,7 +34150,7 @@
             child.fold(() => {
                 append$1(start, SugarElement.fromDom(newBlock));
             }, (child) => {
-                before$3(child, SugarElement.fromDom(newBlock));
+                before$4(child, SugarElement.fromDom(newBlock));
             });
             editor.selection.setCursorLocation(newBlock, 0);
         }
@@ -30113,9 +34189,21 @@
             trimZwsp(fragment);
             trimLeadingLineBreaks(fragment);
             newBlock = fragment.firstChild;
-            dom.insertAfter(fragment, parentBlock);
-            trimInlineElementsOnLeftSideOfBlock(dom, nonEmptyElementsMap, newBlock);
-            addBrToBlockIfNeeded(dom, parentBlock);
+            if (parentBlock === newBlock) { // Can't add yourself to yourself. Additionally the newBlock is removed from the DOM earlier, so even if you could, it'd still not work.
+                if (isNonNullable(parentBlockParent)) {
+                    dom.insertAfter(fragment, parentBlockParent);
+                }
+            }
+            else {
+                dom.insertAfter(fragment, parentBlock);
+            }
+            if (!isInsideLiBeforeAList(SugarElement.fromDom(newBlock))) {
+                trimInlineElementsOnLeftSideOfBlock(dom, nonEmptyElementsMap, newBlock);
+                addBrToBlockIfNeeded(dom, parentBlock);
+            }
+            else {
+                trimEmptySpacesInLeftLeaf(newBlock);
+            }
             if (dom.isEmpty(parentBlock)) {
                 emptyBlock(parentBlock);
             }
@@ -30180,7 +34268,7 @@
         let offset = rng.startOffset;
         let container = rng.startContainer;
         // Resolve node index
-        if (isElement$6(container) && container.hasChildNodes()) {
+        if (isElement$7(container) && container.hasChildNodes()) {
             const isAfterLastNodeInContainer = offset > container.childNodes.length - 1;
             container = container.childNodes[Math.min(offset, container.childNodes.length - 1)] || container;
             if (isAfterLastNodeInContainer && isText$b(container)) {
@@ -30215,7 +34303,7 @@
     };
     const insertBrBefore = (editor, inline) => {
         const br = SugarElement.fromTag('br');
-        before$3(SugarElement.fromDom(inline), br);
+        before$4(SugarElement.fromDom(inline), br);
         editor.undoManager.add();
     };
     const insertBrAfter = (editor, inline) => {
@@ -30228,7 +34316,7 @@
         editor.undoManager.add();
     };
     const isBeforeBr = (pos) => {
-        return isBr$6(pos.getNode());
+        return isBr$7(pos.getNode());
     };
     const hasBrAfter = (rootNode, startNode) => {
         if (isBeforeBr(CaretPosition.after(startNode))) {
@@ -30236,7 +34324,7 @@
         }
         else {
             return nextPosition(rootNode, CaretPosition.after(startNode)).map((pos) => {
-                return isBr$6(pos.getNode());
+                return isBr$7(pos.getNode());
             }).getOr(false);
         }
     };
@@ -30271,7 +34359,7 @@
 
     const matchesSelector = (editor, selector) => {
         return getParentBlock$1(editor).filter((parentBlock) => {
-            return selector.length > 0 && is$1(SugarElement.fromDom(parentBlock), selector);
+            return selector.length > 0 && is$2(SugarElement.fromDom(parentBlock), selector);
         }).isSome();
     };
     const shouldInsertBr = (editor) => {
@@ -30431,7 +34519,7 @@
             return false;
         }
     };
-    const setup$i = (editor) => {
+    const setup$n = (editor) => {
         let iOSSafariKeydownBookmark = Optional.none();
         const iOSSafariKeydownOverride = (editor) => {
             iOSSafariKeydownBookmark = Optional.some(editor.selection.getBookmark());
@@ -30482,7 +34570,7 @@
             evt.preventDefault();
         });
     };
-    const setup$h = (editor, caret) => {
+    const setup$m = (editor, caret) => {
         editor.on('keydown', (evt) => {
             if (!evt.isDefaultPrevented()) {
                 executeKeydownOverride$2(editor, caret, evt);
@@ -30490,7 +34578,7 @@
         });
     };
 
-    const setup$g = (editor) => {
+    const setup$l = (editor) => {
         editor.on('input', (e) => {
             // We only care about non composing inputs since moving the caret or modifying the text node will blow away the IME
             if (!e.isComposing) {
@@ -30521,7 +34609,7 @@
     };
     // Determining the correct placement on key up/down is very complicated and would require handling many edge cases,
     // which we don't have the resources to handle currently. As such, we allow the browser to change the selection and then make adjustments later.
-    const setup$f = (editor, caret) => {
+    const setup$k = (editor, caret) => {
         // Mac OS doesn't move the selection when pressing page up/down and as such TinyMCE shouldn't be moving it either
         if (platform.os.isMacOS()) {
             return;
@@ -30551,7 +34639,7 @@
         }
         return isEditableRange(editor.dom, range);
     };
-    const setup$e = (editor) => {
+    const setup$j = (editor) => {
         editor.on('beforeinput', (e) => {
             // Normally input is blocked on non-editable elements that have contenteditable="false" however we are also treating
             // SVG elements as non-editable and deleting inside or into is possible in some browsers so we need to detect that and prevent that.
@@ -30575,7 +34663,7 @@
                     after$4(elm, textNode);
                 }
                 else {
-                    before$3(elm, textNode);
+                    before$4(elm, textNode);
                 }
                 return CaretPosition(textNode.dom, text.length);
             });
@@ -30633,7 +34721,7 @@
             }
         });
     };
-    const setup$d = (editor) => {
+    const setup$i = (editor) => {
         editor.on('keydown', (evt) => {
             if (!evt.isDefaultPrevented()) {
                 executeKeydownOverride$1(editor, evt);
@@ -30659,7 +34747,7 @@
             evt.preventDefault();
         });
     };
-    const setup$c = (editor) => {
+    const setup$h = (editor) => {
         editor.on('keydown', (evt) => {
             if (!evt.isDefaultPrevented()) {
                 executeKeydownOverride(editor, evt);
@@ -30667,26 +34755,155 @@
         });
     };
 
-    const setup$b = (editor) => {
+    const setup$g = (editor) => {
         editor.addShortcut('Meta+P', '', 'mcePrint');
-        setup$k(editor);
+        setup$p(editor);
         if (isRtc(editor)) {
             return Cell(null);
         }
         else {
             const caret = setupSelectedState(editor);
-            setup$e(editor);
-            setup$m(editor);
-            setup$l(editor, caret);
-            setup$j(editor, caret);
+            setup$j(editor);
+            setup$r(editor);
+            setup$q(editor, caret);
+            setup$o(editor, caret);
+            setup$n(editor);
             setup$i(editor);
-            setup$d(editor);
-            setup$g(editor);
-            setup$c(editor);
-            setup$h(editor, caret);
-            setup$f(editor, caret);
+            setup$l(editor);
+            setup$h(editor);
+            setup$m(editor, caret);
+            setup$k(editor, caret);
             return caret;
         }
+    };
+
+    const updateList = (editor, update) => {
+        const parentList = getParentList(editor);
+        if (parentList === null || isWithinNonEditableList$1(editor, parentList)) {
+            return;
+        }
+        editor.undoManager.transact(() => {
+            if (isObject(update.styles)) {
+                editor.dom.setStyles(parentList, update.styles);
+            }
+            if (isObject(update.attrs)) {
+                each$d(update.attrs, (v, k) => editor.dom.setAttrib(parentList, k, v));
+            }
+        });
+    };
+
+    const queryListCommandState = (editor, listName) => () => {
+        const parentList = getParentList(editor);
+        return isNonNullable(parentList) && parentList.nodeName === listName;
+    };
+    const setup$f = (editor) => {
+        editor.addCommand('InsertUnorderedList', (ui, detail) => {
+            toggleList(editor, 'UL', detail);
+        });
+        editor.addCommand('InsertOrderedList', (ui, detail) => {
+            toggleList(editor, 'OL', detail);
+        });
+        editor.addCommand('InsertDefinitionList', (ui, detail) => {
+            toggleList(editor, 'DL', detail);
+        });
+        editor.addCommand('RemoveList', () => {
+            flattenListSelection(editor);
+        });
+        editor.addCommand('mceListUpdate', (ui, detail) => {
+            if (isObject(detail)) {
+                updateList(editor, detail);
+            }
+        });
+        editor.addCommand('mceListBackspaceDelete', (_ui, forward) => {
+            backspaceDelete$c(editor, forward);
+        });
+        editor.addQueryStateHandler('InsertUnorderedList', queryListCommandState(editor, 'UL'));
+        editor.addQueryStateHandler('InsertOrderedList', queryListCommandState(editor, 'OL'));
+        editor.addQueryStateHandler('InsertDefinitionList', queryListCommandState(editor, 'DL'));
+    };
+
+    const setup$e = (editor) => {
+        editor.on('init', () => {
+            // Init is done after the editor's setup. This places our keydown after any keydowns registered in the setup function, so they can do default prevent.
+            editor.on('keydown', (e) => {
+                if (e.defaultPrevented) {
+                    return;
+                }
+                if (e.keyCode === VK.BACKSPACE) {
+                    if (backspaceDelete$c(editor, false)) {
+                        e.preventDefault();
+                    }
+                }
+                else if (e.keyCode === VK.DELETE) {
+                    if (backspaceDelete$c(editor, true)) {
+                        e.preventDefault();
+                    }
+                }
+            });
+        });
+    };
+
+    const isTextNode = (node) => node.type === 3;
+    const isEmpty = (nodeBuffer) => nodeBuffer.length === 0;
+    const wrapInvalidChildren = (list) => {
+        const insertListItem = (buffer, refNode) => {
+            const li = AstNode.create('li');
+            each$e(buffer, (node) => li.append(node));
+            if (refNode) {
+                list.insert(li, refNode, true);
+            }
+            else {
+                list.append(li);
+            }
+        };
+        const reducer = (buffer, node) => {
+            if (isTextNode(node)) {
+                return [...buffer, node];
+            }
+            else if (!isEmpty(buffer) && !isTextNode(node)) {
+                insertListItem(buffer, node);
+                return [];
+            }
+            else {
+                return buffer;
+            }
+        };
+        const restBuffer = foldl(list.children(), reducer, []);
+        if (!isEmpty(restBuffer)) {
+            insertListItem(restBuffer);
+        }
+    };
+    const setup$d = (editor) => {
+        editor.on('PreInit', () => {
+            const { parser } = editor;
+            parser.addNodeFilter('ul,ol', (nodes) => each$e(nodes, wrapInvalidChildren));
+        });
+    };
+
+    const setupTabKey = (editor) => {
+        editor.on('keydown', (e) => {
+            // Check for tab but not ctrl/cmd+tab since it switches browser tabs
+            if (e.keyCode !== VK.TAB || VK.metaKeyPressed(e)) {
+                return;
+            }
+            editor.undoManager.transact(() => {
+                if (e.shiftKey ? outdentListSelection(editor) : indentListSelection(editor)) {
+                    e.preventDefault();
+                }
+            });
+        });
+    };
+    const setup$c = (editor) => {
+        if (shouldIndentOnTab(editor)) {
+            setupTabKey(editor);
+        }
+    };
+
+    const setup$b = (editor) => {
+        setup$e(editor);
+        setup$f(editor);
+        setup$d(editor);
+        setup$c(editor);
     };
 
     /**
@@ -30696,8 +34913,9 @@
      * @private
      */
     class NodeChange {
+        editor;
+        lastPath = [];
         constructor(editor) {
-            this.lastPath = [];
             this.editor = editor;
             let lastRng;
             const self = this;
@@ -30729,6 +34947,11 @@
             });
             // Selection change is delayed ~200ms on IE when you click inside the current range
             editor.on('SelectionChange', () => {
+                // Every inline editor on a page receives a document selectionchange.
+                // If an unfocused editor responds it can take focus from the active editor.
+                if (editor.inline && !hasFocus(editor)) {
+                    return;
+                }
                 const startElm = editor.selection.getStart(true);
                 // When focusout from after cef element to other input element the startelm can be undefined
                 if (!startElm) {
@@ -30875,7 +35098,7 @@
         }, pasteBinDefaultContent);
         // Move paste bin out of sight since the controlSelection rect gets displayed otherwise on Gecko
         if (Env.browser.isFirefox()) {
-            dom.setStyle(pasteBinElm, 'left', dom.getStyle(body, 'direction', true) === 'rtl' ? 0xFFFF : -0xFFFF);
+            dom.setStyle(pasteBinElm, 'left', dom.getStyle(body, 'direction', true) === 'rtl' ? 0xFFFF : -65535);
         }
         // Prevent focus events from bubbling fixed FocusManager issues
         dom.bind(pasteBinElm, 'beforedeactivate focusin focusout', (e) => {
@@ -30954,7 +35177,7 @@
      */
     const filter = (content, items) => {
         Tools.each(items, (v) => {
-            if (is$4(v, RegExp)) {
+            if (is$5(v, RegExp)) {
                 content = content.replace(v, '');
             }
             else {
@@ -31201,7 +35424,7 @@
                 try { // IE11 throws exception when contentType is Files (type is present but data cannot be retrieved via getData())
                     items[contentType] = dataTransfer.getData(contentType);
                 }
-                catch (_a) {
+                catch {
                     items[contentType] = ''; // useless in general, but for consistency across browsers
                 }
             }
@@ -31223,15 +35446,20 @@
         blobCache.add(blobInfo);
         return blobInfo;
     };
-    const pasteImage = (editor, imageItem) => {
-        parseDataUri(imageItem.uri).each(({ data, type, base64Encoded }) => {
+    const pasteImage = async (editor, imageItem) => {
+        return parseDataUri(imageItem.uri).fold(() => Promise.resolve(), ({ data, type, base64Encoded }) => {
             const base64 = base64Encoded ? data : btoa(data);
             const file = imageItem.file;
             // TODO: Move the bulk of the cache logic to EditorUpload
             const blobCache = editor.editorUpload.blobCache;
             const existingBlobInfo = blobCache.getByData(base64, type);
-            const blobInfo = existingBlobInfo !== null && existingBlobInfo !== void 0 ? existingBlobInfo : createBlobInfo(editor, blobCache, file, base64);
-            pasteHtml(editor, `<img src="${blobInfo.blobUri()}">`, false, true);
+            const blobInfo = existingBlobInfo ?? createBlobInfo(editor, blobCache, file, base64);
+            const imgUrl = blobInfo.blobUri();
+            return getImageSizeFromUrl(imgUrl).then(({ width, height }) => {
+                pasteHtml(editor, `<img width="${width}" height="${height}" src="${imgUrl}">`, false, true);
+            }).catch(() => {
+                pasteHtml(editor, `<img src="${imgUrl}">`, false, true);
+            });
         });
     };
     const isClipboardEvent = (event) => event.type === 'paste';
@@ -31262,13 +35490,13 @@
             if (images.length > 0) {
                 e.preventDefault();
                 // eslint-disable-next-line @typescript-eslint/no-floating-promises
-                readFilesAsDataUris(images).then((fileResults) => {
+                readFilesAsDataUris(images).then(async (fileResults) => {
                     if (rng) {
                         editor.selection.setRng(rng);
                     }
-                    each$e(fileResults, (result) => {
-                        pasteImage(editor, result);
-                    });
+                    for (const result of fileResults) {
+                        await pasteImage(editor, result);
+                    }
                 });
                 return true;
             }
@@ -31276,7 +35504,7 @@
         return false;
     };
     // Chrome on Android doesn't support proper clipboard access so we have no choice but to allow the browser default behavior.
-    const isBrokenAndroidClipboardEvent = (e) => { var _a, _b; return Env.os.isAndroid() && ((_b = (_a = e.clipboardData) === null || _a === void 0 ? void 0 : _a.items) === null || _b === void 0 ? void 0 : _b.length) === 0; };
+    const isBrokenAndroidClipboardEvent = (e) => Env.os.isAndroid() && e.clipboardData?.items?.length === 0;
     // Ctrl+V or Shift+Insert
     const isKeyboardPasteEvent = (e) => (VK.metaKeyPressed(e) && e.keyCode === 86) || (e.shiftKey && e.keyCode === 45);
     const insertClipboardContent = (editor, clipboardContent, html, plainTextMode, shouldSimulateInputEvent) => {
@@ -31360,7 +35588,7 @@
     const registerDataImageFilter = (editor) => {
         const isWebKitFakeUrl = (src) => startsWith(src, 'webkit-fake-url');
         const isDataUri = (src) => startsWith(src, 'data:');
-        const isPasteInsert = (args) => { var _a; return ((_a = args.data) === null || _a === void 0 ? void 0 : _a.paste) === true; };
+        const isPasteInsert = (args) => args.data?.paste === true;
         // Remove all data images from paste for example from Gecko
         // except internal images like video elements
         editor.parser.addNodeFilter('img', (nodes, name, args) => {
@@ -31436,7 +35664,7 @@
                 clipboardData.setData(internalHtmlMime(), html);
                 return true;
             }
-            catch (_a) {
+            catch {
                 return false;
             }
         }
@@ -31483,7 +35711,7 @@
     });
     const isTableSelection = (editor) => !!editor.dom.getParent(editor.selection.getStart(), 'td[data-mce-selected],th[data-mce-selected]', editor.getBody());
     const hasSelectedContent = (editor) => !editor.selection.isCollapsed() || isTableSelection(editor);
-    const cut = (editor) => (evt) => {
+    const cut = (editor, caret) => (evt) => {
         if (!evt.isDefaultPrevented() && hasSelectedContent(editor) && editor.selection.isEditable()) {
             setClipboardData(evt, getData(editor), fallback(editor), () => {
                 if (Env.browser.isChromium() || Env.browser.isFirefox()) {
@@ -31495,11 +35723,13 @@
                         // Restore the range before deleting, as Chrome on Android will
                         // collapse the selection after a cut event has fired.
                         editor.selection.setRng(rng);
-                        editor.execCommand('Delete');
+                        // Delete command is called directly without using editor.execCommand to avoid running editor.focus() which side effect was selection normalization and additional undo level
+                        deleteCommand(editor, caret);
                     }, 0);
                 }
                 else {
-                    editor.execCommand('Delete');
+                    // Delete command is called directly without using editor.execCommand to avoid running editor.focus() which side effect was selection normalization and additional undo level
+                    deleteCommand(editor, caret);
                 }
             });
         }
@@ -31509,23 +35739,23 @@
             setClipboardData(evt, getData(editor), fallback(editor), noop);
         }
     };
-    const register = (editor) => {
-        editor.on('cut', cut(editor));
+    const register = (editor, caret) => {
+        editor.on('cut', cut(editor, caret));
         editor.on('copy', copy(editor));
     };
 
-    const getCaretRangeFromEvent = (editor, e) => { var _a, _b; 
+    const getCaretRangeFromEvent = (editor, e) => 
     // TODO: TINY-7075 Remove the "?? 0" here when agar passes valid client coords
-    return RangeUtils.getCaretRangeFromPoint((_a = e.clientX) !== null && _a !== void 0 ? _a : 0, (_b = e.clientY) !== null && _b !== void 0 ? _b : 0, editor.getDoc()); };
+    RangeUtils.getCaretRangeFromPoint(e.clientX ?? 0, e.clientY ?? 0, editor.getDoc());
     const isPlainTextFileUrl = (content) => {
         const plainTextContent = content['text/plain'];
         return plainTextContent ? plainTextContent.indexOf('file://') === 0 : false;
     };
     const setFocusedRange = (editor, rng) => {
-        editor.focus();
         if (rng) {
             editor.selection.setRng(rng);
         }
+        editor.focus();
     };
     const hasImage = (dataTransfer) => exists(dataTransfer.files, (file) => /^image\//.test(file.type));
     const needsCustomInternalDrop = (dom, schema, target, dropContent) => {
@@ -31549,7 +35779,7 @@
                 const brokenDetailElements = filter$5(editor.dom.select('details'), hasNoSummary);
                 each$e(brokenDetailElements, (details) => {
                     // Firefox leaves a BR
-                    if (isBr$6(details.firstChild)) {
+                    if (isBr$7(details.firstChild)) {
                         details.firstChild.remove();
                     }
                     const summary = editor.dom.create('summary');
@@ -31714,7 +35944,7 @@
         }
     };
 
-    const setup$7 = (editor) => {
+    const setup$7 = (editor, caret) => {
         const draggingInternallyState = Cell(false);
         const pasteFormat = Cell(isPasteAsTextEnabled(editor) ? 'text' : 'html');
         const pasteBin = PasteBin(editor);
@@ -31725,7 +35955,7 @@
         // IMPORTANT: The following event hooks need to be setup later so that other things
         // can hook in and prevent the event so core paste doesn't handle them.
         editor.on('PreInit', () => {
-            register(editor);
+            register(editor, caret);
             setup$a(editor, draggingInternallyState);
             registerEventsAndFilters(editor, pasteBin, pasteFormat);
         });
@@ -31767,14 +35997,14 @@
         filterDetails(editor);
     };
 
-    const isBr = isBr$6;
+    const isBr = isBr$7;
     const isText = isText$b;
     const isContentEditableFalse$2 = (elm) => isContentEditableFalse$a(elm.dom);
     const isContentEditableTrue = (elm) => isContentEditableTrue$3(elm.dom);
     const isRoot = (rootNode) => (elm) => eq(SugarElement.fromDom(rootNode), elm);
-    const getClosestScope = (node, rootNode, schema) => closest$4(SugarElement.fromDom(node), (elm) => isContentEditableTrue(elm) || schema.isBlock(name(elm)), isRoot(rootNode))
+    const getClosestScope = (node, rootNode, schema) => closest$5(SugarElement.fromDom(node), (elm) => isContentEditableTrue(elm) || schema.isBlock(name(elm)), isRoot(rootNode))
         .getOr(SugarElement.fromDom(rootNode)).dom;
-    const getClosestCef = (node, rootNode) => closest$4(SugarElement.fromDom(node), isContentEditableFalse$2, isRoot(rootNode));
+    const getClosestCef = (node, rootNode) => closest$5(SugarElement.fromDom(node), isContentEditableFalse$2, isRoot(rootNode));
     const findEdgeCaretCandidate = (startNode, scope, forward) => {
         const walker = new DomTreeWalker(startNode, scope);
         const next = forward ? walker.next.bind(walker) : walker.prev.bind(walker);
@@ -31860,7 +36090,7 @@
             if (isCaretCandidate$3(rect.node)) {
                 return Optional.some(rect);
             }
-            else if (isElement$6(rect.node)) {
+            else if (isElement$7(rect.node)) {
                 return closestChildCaretCandidateNodeRect(from(rect.node.childNodes), clientX, clientY, false);
             }
             else {
@@ -31895,7 +36125,7 @@
     };
     const traverseUp = (rootElm, scope, clientX, clientY) => {
         const helper = (scope, prevScope) => {
-            const isDragGhostContainer = (node) => isElement$6(node) && node.classList.contains('mce-drag-container');
+            const isDragGhostContainer = (node) => isElement$7(node) && node.classList.contains('mce-drag-container');
             const childNodesWithoutGhost = filter$5(scope.dom.childNodes, not(isDragGhostContainer));
             return prevScope.fold(() => closestChildCaretCandidateNodeRect(childNodesWithoutGhost, clientX, clientY, true), (prevScope) => {
                 const uncheckedChildren = filter$5(childNodesWithoutGhost, (node) => node !== prevScope.dom);
@@ -31923,19 +36153,22 @@
         const element = elementAtPoint.getOr(rootElm);
         return traverseUp(rootElm, element, clientX, clientY);
     };
-    const closestFakeCaretCandidate = (root, clientX, clientY) => closestCaretCandidateNodeRect(root, clientX, clientY)
-        .filter((rect) => isFakeCaretTarget(rect.node))
+    const fixRectForDetails = (dom, rect, clientX) => getClosestDetails(dom, rect.node).filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left > clientX || r.right < clientX;
+    }).map((el) => ({ ...rect, node: el }));
+    const closestFakeCaretCandidate = (dom, root, clientX, clientY) => closestCaretCandidateNodeRect(root, clientX, clientY)
+        .bind((rect) => isFakeCaretTarget(rect.node) ? Optional.from(rect) : fixRectForDetails(dom, rect, clientX))
         .map((rect) => clientInfo(rect, clientX));
 
     const getAbsolutePosition = (elm) => {
-        var _a, _b;
         const clientRect = elm.getBoundingClientRect();
         const doc = elm.ownerDocument;
         const docElem = doc.documentElement;
         const win = doc.defaultView;
         return {
-            top: clientRect.top + ((_a = win === null || win === void 0 ? void 0 : win.scrollY) !== null && _a !== void 0 ? _a : 0) - docElem.clientTop,
-            left: clientRect.left + ((_b = win === null || win === void 0 ? void 0 : win.scrollX) !== null && _b !== void 0 ? _b : 0) - docElem.clientLeft
+            top: clientRect.top + (win?.scrollY ?? 0) - docElem.clientTop,
+            left: clientRect.left + (win?.scrollX ?? 0) - docElem.clientLeft
         };
     };
     const getBodyPosition = (editor) => editor.inline ? getAbsolutePosition(editor.getBody()) : { left: 0, top: 0 };
@@ -32224,6 +36457,8 @@
                 const elmPos = editor.dom.getPos(ceElm);
                 const bodyElm = editor.getBody();
                 const docElm = editor.getDoc().documentElement;
+                // A previous drag that isn't finished will keep its edge scrolling interval running if we don't stop it
+                stopDragging(state, editor, Optional.none());
                 state.set({
                     element: ceElm,
                     dataTransfer: createDataTransfer(),
@@ -32244,7 +36479,7 @@
     };
     const placeCaretAt = (editor, clientX, clientY) => {
         editor._selectionOverrides.hideFakeCaret();
-        closestFakeCaretCandidate(editor.getBody(), clientX, clientY).fold(() => editor.selection.placeCaretAt(clientX, clientY), (caretInfo) => {
+        closestFakeCaretCandidate(editor.dom, editor.getBody(), clientX, clientY).fold(() => editor.selection.placeCaretAt(clientX, clientY), (caretInfo) => {
             const range = editor._selectionOverrides.showCaret(1, caretInfo.node, caretInfo.position === FakeCaretPosition.Before, false);
             if (range) {
                 editor.selection.setRng(range);
@@ -32304,11 +36539,10 @@
     };
     const drop = (state, editor) => (e) => {
         state.on((state) => {
-            var _a;
             state.intervalId.clear();
             if (state.dragging) {
                 if (isValidDropTarget(editor, getRawTarget(editor.selection), state.element)) {
-                    const dropTarget = (_a = editor.getDoc().elementFromPoint(e.clientX, e.clientY)) !== null && _a !== void 0 ? _a : editor.getBody();
+                    const dropTarget = editor.getDoc().elementFromPoint(e.clientX, e.clientY) ?? editor.getBody();
                     const args = dispatchDragEvent(editor, 'drop', dropTarget, state.dataTransfer, e);
                     if (!args.isDefaultPrevented()) {
                         editor.undoManager.transact(() => {
@@ -32344,7 +36578,7 @@
         state.clear();
     };
     const bindFakeDragEvents = (editor) => {
-        const state = value$2();
+        const state = value$1();
         const pageDom = DOMUtils.DOM;
         const rootDocument = document;
         const dragStartHandler = start(state, editor);
@@ -32534,7 +36768,7 @@
                     selectNode(editor, closestContentEditable).each(setElementSelection);
                 }
                 else {
-                    closestFakeCaretCandidate(rootNode, e.clientX, e.clientY).each((caretInfo) => {
+                    closestFakeCaretCandidate(editor.dom, rootNode, e.clientX, e.clientY).each((caretInfo) => {
                         e.preventDefault();
                         const range = showCaret(1, caretInfo.node, caretInfo.position === FakeCaretPosition.Before, false);
                         setRange(range);
@@ -32569,8 +36803,14 @@
                 }
             });
             editor.on('focusin', (e) => {
-                if (fakeCaret.isShowing() && editor.getBody().contains(e.target) && e.target !== editor.getBody() && !editor.dom.isEditable(e.target.parentNode)) {
-                    fakeCaret.hide();
+                // for medias the selection is already managed in `MediaFocus.ts`
+                if (isMedia$2(e.target)) {
+                    return;
+                }
+                if (editor.getBody().contains(e.target) && e.target !== editor.getBody() && !editor.dom.isEditable(e.target.parentNode)) {
+                    if (fakeCaret.isShowing()) {
+                        fakeCaret.hide();
+                    }
                     if (!e.target.contains(editor.selection.getNode())) {
                         editor.selection.select(e.target, true);
                         editor.selection.collapse(true);
@@ -32590,7 +36830,7 @@
                     e.range = rng;
                 }
             });
-            const isPasteBin = (node) => isElement$6(node) && node.id === 'mcepastebin';
+            const isPasteBin = (node) => isElement$7(node) && node.id === 'mcepastebin';
             editor.on('AfterSetSelectionRange', (e) => {
                 const rng = e.range;
                 const parent = rng.startContainer.parentElement;
@@ -32645,7 +36885,7 @@
             const doc = editor.getDoc();
             const realSelectionContainer = descendant$1(body, '#' + realSelectionId).getOrThunk(() => {
                 const newContainer = SugarElement.fromHtml('<div data-mce-bogus="all" class="mce-offscreen-selection"></div>', doc);
-                set$4(newContainer, 'id', realSelectionId);
+                set$5(newContainer, 'id', realSelectionId);
                 append$1(body, newContainer);
                 return newContainer;
             });
@@ -32669,8 +36909,22 @@
             }
             return newRange;
         };
+        const getUcVideoClone = (ucVideo) => {
+            const newElm = editor.getDoc().createElement('div');
+            newElm.style.width = ucVideo.style.width;
+            newElm.style.height = ucVideo.style.height;
+            const ucVideoWidth = ucVideo.getAttribute('width');
+            if (ucVideoWidth) {
+                newElm.setAttribute('width', ucVideoWidth);
+            }
+            const ucVideoHeight = ucVideo.getAttribute('height');
+            if (ucVideoHeight) {
+                newElm.setAttribute('height', ucVideoHeight);
+            }
+            return newElm;
+        };
         const selectElement = (elm) => {
-            const targetClone = elm.cloneNode(true);
+            const targetClone = isUcVideo(elm) ? getUcVideoClone(elm) : elm.cloneNode(true);
             const e = editor.dispatch('ObjectSelected', { target: elm, targetClone });
             if (e.isDefaultPrevented()) {
                 return null;
@@ -32737,7 +36991,7 @@
                 startOffset = dom.nodeIndex(startContainer);
                 startContainer = startContainer.parentNode;
             }
-            if (!isElement$6(startContainer)) {
+            if (!isElement$7(startContainer)) {
                 return null;
             }
             if (endOffset === startOffset + 1 && startContainer === range.endContainer) {
@@ -32923,8 +37177,7 @@
         const startPattern = pattern.start;
         const startSpot = repeatLeft(dom, spot.container, spot.offset, matchesPattern(startPattern), block);
         return startSpot.bind((spot) => {
-            var _a, _b;
-            const startPatternIndex = (_b = (_a = block.textContent) === null || _a === void 0 ? void 0 : _a.indexOf(startPattern)) !== null && _b !== void 0 ? _b : -1;
+            const startPatternIndex = block.textContent?.indexOf(startPattern) ?? -1;
             const isCompleteMatch = startPatternIndex !== -1 && spot.offset >= startPatternIndex + startPattern.length;
             if (isCompleteMatch) {
                 // Complete match
@@ -32960,12 +37213,11 @@
         return textBefore(node, offset, block).bind((spot) => {
             const start = findPatternStartFromSpot(dom, pattern, block, spot);
             return start.bind((startRange) => {
-                var _a;
                 if (requireGap) {
                     if (startRange.endContainer === spot.container && startRange.endOffset === spot.offset) {
                         return Optional.none();
                     }
-                    else if (spot.offset === 0 && ((_a = startRange.endContainer.textContent) === null || _a === void 0 ? void 0 : _a.length) === startRange.endOffset) {
+                    else if (spot.offset === 0 && startRange.endContainer.textContent?.length === startRange.endOffset) {
                         return Optional.none();
                     }
                 }
@@ -33196,9 +37448,7 @@
         const nuText = text.replace(nbsp, ' ');
         return find$2(sortedPatterns, (pattern) => predicate(pattern, text, nuText));
     };
-    const createFindPatterns = (findPattern, skipFullMatch) => (editor, block, patternSet, normalizedMatches, text) => {
-        var _a;
-        if (text === void 0) { text = (_a = block.textContent) !== null && _a !== void 0 ? _a : ''; }
+    const createFindPatterns = (findPattern, skipFullMatch) => (editor, block, patternSet, normalizedMatches, text = block.textContent ?? '') => {
         const dom = editor.dom;
         const forcedRootBlock = getForcedRootBlock(editor);
         if (!dom.is(block, forcedRootBlock)) {
@@ -33227,9 +37477,9 @@
              * as it feels to be the expected behavior.
              */
             const text = SugarElement.fromDom(node);
-            const textContent = get$4(text);
+            const textContent = get$5(text);
             if (startsWithSingleSpace(textContent)) {
-                set$1(text, textContent.slice(1));
+                set$2(text, textContent.slice(1));
             }
         });
     };
@@ -33239,9 +37489,8 @@
     const getMatches$1 = (editor, patternSet) => {
         const rng = editor.selection.getRng();
         return getParentBlock(editor, rng).map((block) => {
-            var _a;
             const offset = Math.max(0, rng.startOffset);
-            const dynamicPatternSet = resolveFromDynamicPatterns(patternSet, block, (_a = block.textContent) !== null && _a !== void 0 ? _a : '');
+            const dynamicPatternSet = resolveFromDynamicPatterns(patternSet, block, block.textContent ?? '');
             // IMPORTANT: We need to get normalized match results since undoing and redoing the editor state
             // via undoManager.extra() will result in the DOM being normalized.
             const inlineMatches = findPatterns$2(editor, block, rng.startContainer, offset, dynamicPatternSet, true);
@@ -33401,6 +37650,7 @@
         const browser = Env.browser;
         const isGecko = browser.isFirefox();
         const isWebKit = browser.isChromium() || browser.isSafari();
+        const isSafari = browser.isSafari();
         const isiOS = Env.deviceType.isiPhone() || Env.deviceType.isiPad();
         const isMac = Env.os.isMacOS() || Env.os.isiOS();
         /**
@@ -33410,7 +37660,7 @@
             try {
                 editor.getDoc().execCommand(cmd, false, String(state));
             }
-            catch (_a) {
+            catch {
                 // Ignore
             }
         };
@@ -33466,14 +37716,14 @@
                     }
                     // Manually empty the editor
                     e.preventDefault();
-                    editor.setContent('');
-                    if (body.firstChild && dom.isBlock(body.firstChild)) {
-                        editor.selection.setCursorLocation(body.firstChild, 0);
+                    if (symulateDelete(editor, keyCode === DELETE, () => editor.setContent(''))) {
+                        if (body.firstChild && dom.isBlock(body.firstChild)) {
+                            editor.selection.setCursorLocation(body.firstChild, 0);
+                        }
+                        else {
+                            editor.selection.setCursorLocation(body, 0);
+                        }
                     }
-                    else {
-                        editor.selection.setCursorLocation(body, 0);
-                    }
-                    editor.nodeChanged();
                 }
             });
         };
@@ -33505,7 +37755,11 @@
                     let rng;
                     if (e.target === editor.getDoc().documentElement) {
                         rng = selection.getRng();
-                        editor.getBody().focus();
+                        // TINY-12245: this is needed to avoid the scroll back to the top when the content is scrolled, there is no selection and the user is clicking on a non selectable editor element
+                        // example content scrolled by browser search and user click on the horizontal scroll bar
+                        if (editor.getDoc().getSelection()?.anchorNode !== null) {
+                            editor.getBody().focus();
+                        }
                         if (e.type === 'mousedown') {
                             if (isCaretContainer$2(rng.startContainer)) {
                                 return;
@@ -33604,13 +37858,14 @@
             editor.on('mousedown', (e) => {
                 lift2(Optional.from(e.clientX), Optional.from(e.clientY), (clientX, clientY) => {
                     const caretPos = editor.getDoc().caretPositionFromPoint(clientX, clientY);
-                    if (caretPos && isEditableImage(caretPos.offsetNode)) {
-                        const rect = caretPos.offsetNode.getBoundingClientRect();
+                    const img = caretPos?.offsetNode?.childNodes[caretPos.offset - (caretPos.offset > 0 ? 1 : 0)] || caretPos?.offsetNode;
+                    if (isNonNullable(img) && isEditableImage(img)) {
+                        const rect = img.getBoundingClientRect();
                         e.preventDefault();
                         if (!editor.hasFocus()) {
                             editor.focus();
                         }
-                        editor.selection.select(caretPos.offsetNode);
+                        editor.selection.select(img);
                         if (e.clientX < rect.left || e.clientY < rect.top) {
                             editor.selection.collapse(true);
                         }
@@ -33728,6 +37983,34 @@
                 }
             });
         };
+        /*
+         * Firefox-specific fix for arrow key navigation. In Firefox, users can't move the caret out of a
+         * `<figcaption>` element using the left and right arrow keys. This function handles those keystrokes
+         * to allow navigation to the previous/next sibling of the figure element.
+        */
+        const arrowInFigcaption = () => {
+            const isFigcaption = isTag('figcaption');
+            editor.on('keydown', (e) => {
+                if (e.keyCode === VK.LEFT || e.keyCode === VK.RIGHT) {
+                    const currentNode = SugarElement.fromDom(editor.selection.getNode());
+                    if (isFigcaption(currentNode) && editor.selection.isCollapsed()) {
+                        parent(currentNode).bind((parent) => {
+                            if (editor.selection.getRng().startOffset === 0 && e.keyCode === VK.LEFT) {
+                                return prevSibling(parent);
+                            }
+                            else if (editor.selection.getRng().endOffset === currentNode.dom.textContent?.length && e.keyCode === VK.RIGHT) {
+                                return nextSibling(parent);
+                            }
+                            else {
+                                return Optional.none();
+                            }
+                        }).each((targetSibling) => {
+                            editor.selection.setCursorLocation(targetSibling.dom, 0);
+                        });
+                    }
+                }
+            });
+        };
         /**
          * Sets various Gecko editing options on mouse down and before a execCommand to disable inline table editing that is broken etc.
          */
@@ -33756,12 +38039,11 @@
         const addBrAfterLastLinks = () => {
             const fixLinks = () => {
                 each(dom.select('a:not([data-mce-block])'), (node) => {
-                    var _a;
                     let parentNode = node.parentNode;
                     const root = dom.getRoot();
-                    if ((parentNode === null || parentNode === void 0 ? void 0 : parentNode.lastChild) === node) {
+                    if (parentNode?.lastChild === node) {
                         while (parentNode && !dom.isBlock(parentNode)) {
-                            if (((_a = parentNode.parentNode) === null || _a === void 0 ? void 0 : _a.lastChild) !== parentNode || parentNode === root) {
+                            if (parentNode.parentNode?.lastChild !== parentNode || parentNode === root) {
                                 return;
                             }
                             parentNode = parentNode.parentNode;
@@ -33805,16 +38087,6 @@
                     selection.normalize();
                 }
             }, true);
-        };
-        /**
-         * Forces Gecko to render a broken image icon if it fails to load an image.
-         */
-        const showBrokenImageIcon = () => {
-            editor.contentStyles.push('img:-moz-broken {' +
-                '-moz-force-broken-image-icon:1;' +
-                'min-width:24px;' +
-                'min-height:24px' +
-                '}');
         };
         /**
          * iOS has a bug where it's impossible to type if the document has a touchstart event
@@ -33975,6 +38247,51 @@
                 }
             });
         };
+        /**
+         * this is needed to manage the difference between
+         * ```
+         * <li><span class="fake">a</span><div>b</div></li>
+         * ```
+         * and
+         * ```
+         * <li><span class="fake">a</span> <div>b</div></li>
+         * ```
+         * since if the indentation of the HTML has a new line it creates a fake child in the `li` that is an empty text
+         * it's check it trying to get the rects and if it can't it means that it's the false unwanted new line
+        **/
+        const isValidSibling = (el) => getClientRects([el.dom]).length > 0;
+        const firstBlockChildOrNewLine = (target) => child(target, (child) => isBr$6(child) || isElement$8(child) && get$8(child, 'display') === 'block');
+        const clickAfterEl = (clientX, clientY, el) => get$c(getClientRects([el.dom]), 0).exists((rect) => clientX >= rect.right && clientY >= rect.top && clientY <= rect.bottom);
+        const selectPos = (editor, e, pos) => {
+            e.preventDefault();
+            editor.selection.setRng(pos.toRange());
+            editor.focus();
+        };
+        /**
+         * In Chrome in a `LI` that contains a block element and where the first child is an inline element
+         * clicking on the right side of the first child the carret goes at the start of the element instead that in the end of it
+         * issue: https://issues.chromium.org/issues/40767343
+        **/
+        const fixInLISelection = () => {
+            editor.on('click', (e) => {
+                const target = SugarElement.fromDom(e.target);
+                if (isListItem$2(target)) {
+                    firstBlockChildOrNewLine(target).fold(() => {
+                        lastChild(target).each((lastChild) => {
+                            if (clickAfterEl(e.clientX, e.clientY, lastChild)) {
+                                lastPositionIn(target.dom).each((pos) => selectPos(editor, e, pos));
+                            }
+                        });
+                    }, (firstBlock) => {
+                        findLast(prevSiblings(firstBlock), isValidSibling).each((lastInlineBeforeBlock) => {
+                            if (clickAfterEl(e.clientX, e.clientY, lastInlineBeforeBlock)) {
+                                prevPosition(target.dom, CaretPosition(firstBlock.dom, 0)).each((pos) => selectPos(editor, e, pos));
+                            }
+                        });
+                    });
+                }
+            });
+        };
         // No-op since Mozilla seems to have fixed the caret repaint issues
         const refreshContentEditable = noop;
         const isHidden = () => {
@@ -34000,7 +38317,6 @@
             if (isGecko) {
                 focusBody();
                 setGeckoEditingOptions();
-                showBrokenImageIcon();
                 blockCmdArrowNavigation();
             }
         };
@@ -34021,6 +38337,9 @@
                 blockFormSubmitInsideEditor();
                 disableBackspaceIntoATable();
                 removeAppleInterchangeBrs();
+                if (!isSafari) {
+                    fixInLISelection();
+                }
                 // touchClickEvent();
                 // iOS
                 if (isiOS) {
@@ -34034,13 +38353,13 @@
             }
             // Gecko
             if (isGecko) {
+                arrowInFigcaption();
                 fixFirefoxImageSelection();
                 removeHrOnBackspace();
                 focusBody();
                 removeStylesWhenDeletingAcrossBlockElements();
                 setGeckoEditingOptions();
                 addBrAfterLastLinks();
-                showBrokenImageIcon();
                 blockCmdArrowNavigation();
                 disableBackspaceIntoATable();
             }
@@ -34057,16 +38376,89 @@
         };
     };
 
-    const isGplKey = (key) => key.toLowerCase() === 'gpl';
-    const isValidGeneratedKey = (key) => key.length >= 64 && key.length <= 255;
-    const validateLicenseKey = (key) => isGplKey(key) || isValidGeneratedKey(key) ? 'VALID' : 'INVALID';
-    const validateEditorLicenseKey = (editor) => {
-        const licenseKey = getLicenseKey(editor);
-        const hasApiKey = isString(getApiKey(editor));
-        if (!hasApiKey && (isUndefined(licenseKey) || validateLicenseKey(licenseKey) === 'INVALID')) {
-            // eslint-disable-next-line no-console
-            console.warn(`TinyMCE is running in evaluation mode. Provide a valid license key or add license_key: 'gpl' to the init config to agree to the open source license terms. Read more at https://www.tiny.cloud/license-key/`);
+    class ComponentLoadError extends Error {
+        url;
+        constructor(message, url) {
+            super(message);
+            this.url = url;
         }
+    }
+    const hostWindowComponentScripts = {};
+    const loadScript = (url, doc, extraAtts) => {
+        return new Promise((resolve, reject) => {
+            const script = SugarElement.fromTag('script');
+            setAll$1(script, {
+                type: 'text/javascript',
+                src: url,
+                ...extraAtts
+            });
+            const clean = () => {
+                remove$8(script);
+            };
+            bind$1(script, 'load', () => {
+                clean();
+                resolve();
+            });
+            bind$1(script, 'error', () => {
+                clean();
+                reject(new Error(`Failed to load script url: ${url}`));
+            });
+            append$1(getHead(doc), script);
+        });
+    };
+    const loadComponent = async (url, doc) => {
+        const extraAtts = ScriptLoader.ScriptLoader.getScriptAttributes(url);
+        await loadScript(url, doc, extraAtts).catch(() => Promise.reject(new ComponentLoadError(`Failed to load component url: ${url}`, url)));
+        return url;
+    };
+    const loadComponentsForInlineEditor = (componentUrls) => {
+        return mapToArray(componentUrls, (url, elementName) => {
+            return get$b(hostWindowComponentScripts, url).getOrThunk(() => {
+                // Only load the component if it hasn't already been loaded in inline mode the page might have already loaded it
+                if (isNullable(window.customElements.get(elementName))) {
+                    const loadPromise = loadComponent(url, getDocument());
+                    hostWindowComponentScripts[url] = loadPromise;
+                    return loadPromise;
+                }
+                else {
+                    return Promise.resolve(url);
+                }
+            }).catch((err) => {
+                // Remove from cache if the component failed to load so we can try again later
+                delete hostWindowComponentScripts[url];
+                return Promise.reject(err);
+            });
+        });
+    };
+    const loadComponentsForIframeEditor = (componentUrls, doc) => {
+        const urls = unique$1(values(componentUrls));
+        return map$3(urls, (url) => loadComponent(url, SugarElement.fromDom(doc)));
+    };
+    const loadComponentsForEditor = (editor) => {
+        const componentUrls = editor.schema.getComponentUrls();
+        if (editor.inline) {
+            return loadComponentsForInlineEditor(componentUrls);
+        }
+        else {
+            return loadComponentsForIframeEditor(componentUrls, editor.getDoc());
+        }
+    };
+    const loadComponentsAsync = async (editor) => {
+        const loadPromises = loadComponentsForEditor(editor);
+        const rejected = filter$5(await Promise.allSettled(loadPromises), (r) => r.status === 'rejected');
+        if (rejected.length > 0) {
+            each$e(rejected, (rejection) => {
+                if (rejection.reason instanceof ComponentLoadError) {
+                    const { url } = rejection.reason;
+                    componentLoadError(editor, url);
+                }
+            });
+        }
+    };
+    const loadComponents = (editor) => {
+        // Since we are handling the errors in the promise rejections inside the loadComponentsAsync we can ignore the errors here
+        // eslint-disable-next-line @typescript-eslint/no-floating-promises
+        loadComponentsAsync(editor);
     };
 
     const DOM$6 = DOMUtils.DOM;
@@ -34074,7 +38466,7 @@
         const body = SugarElement.fromDom(editor.getBody());
         const container = getStyleContainer(getRootNode(body));
         const style = SugarElement.fromTag('style');
-        set$4(style, 'type', 'text/css');
+        set$5(style, 'type', 'text/css');
         append$1(style, SugarElement.fromText(text));
         append$1(container, style);
         editor.on('remove', () => {
@@ -34092,6 +38484,7 @@
             allow_svg_data_urls: getOption('allow_svg_data_urls'),
             allow_html_in_named_anchor: getOption('allow_html_in_named_anchor'),
             allow_script_urls: getOption('allow_script_urls'),
+            allow_html_in_comments: getOption('allow_html_in_comments'),
             allow_mathml_annotation_encodings: getOption('allow_mathml_annotation_encodings'),
             allow_unsafe_link_target: getOption('allow_unsafe_link_target'),
             convert_unsafe_embeds: getOption('convert_unsafe_embeds'),
@@ -34152,6 +38545,11 @@
     };
     const createParser = (editor) => {
         const parser = DomParser(mkParserSettings(editor), editor.schema);
+        parser.addAttributeFilter('data-mce-src,data-mce-href,data-mce-style', (nodes, name) => {
+            for (let i = 0; i < nodes.length; i++) {
+                nodes[i].attr(name, null);
+            }
+        });
         // Convert src and href into data-mce-src, data-mce-href and data-mce-style
         parser.addAttributeFilter('src,href,style,tabindex', (nodes, name) => {
             const dom = editor.dom;
@@ -34197,13 +38595,12 @@
         });
         if (shouldPreserveCData(editor)) {
             parser.addNodeFilter('#cdata', (nodes) => {
-                var _a;
                 let i = nodes.length;
                 while (i--) {
                     const node = nodes[i];
                     node.type = 8;
                     node.name = '#comment';
-                    node.value = '[CDATA[' + editor.dom.encode((_a = node.value) !== null && _a !== void 0 ? _a : '') + ']]';
+                    node.value = '[CDATA[' + editor.dom.encode(node.value ?? '') + ']]';
                 }
             });
         }
@@ -34230,7 +38627,7 @@
                 else {
                     focusEditor = editor.editorManager.get(autoFocus);
                 }
-                if (focusEditor && !focusEditor.destroyed) {
+                if (focusEditor && !focusEditor.destroyed && !isDisabled(focusEditor)) {
                     focusEditor.focus();
                     focusEditor.selection.scrollIntoView();
                 }
@@ -34269,11 +38666,11 @@
     };
     const getStyleSheetLoader$1 = (editor) => editor.inline ? editor.ui.styleSheetLoader : editor.dom.styleSheetLoader;
     const makeStylesheetLoadingPromises = (editor, css, framedFonts) => {
-        const { pass: bundledCss, fail: normalCss } = partition$2(css, (name) => tinymce.Resource.has(toContentSkinResourceName(name)));
-        const bundledPromises = bundledCss.map((url) => {
-            const css = tinymce.Resource.get(toContentSkinResourceName(url));
+        const { pass: bundledCss, fail: normalCss } = partition$2(css, (key) => tinymce.Resource.has(key));
+        const bundledPromises = bundledCss.map((key) => {
+            const css = tinymce.Resource.get(key);
             if (isString(css)) {
-                return Promise.resolve(getStyleSheetLoader$1(editor).loadRawCss(url, css));
+                return Promise.resolve(getStyleSheetLoader$1(editor).loadRawCss(key, css));
             }
             return Promise.resolve();
         });
@@ -34339,13 +38736,7 @@
         }
         const protect = getProtect(editor);
         if (protect) {
-            editor.on('BeforeSetContent', (e) => {
-                Tools.each(protect, (pattern) => {
-                    e.content = e.content.replace(pattern, (str) => {
-                        return '<!--mce:protected ' + escape(str) + '-->';
-                    });
-                });
-            });
+            registerProtectedHtmlFilters(editor, protect);
         }
         editor.on('SetContent', () => {
             editor.addVisual(editor.getBody());
@@ -34389,6 +38780,11 @@
             editor.bodyElement = targetElm;
             editor.contentAreaContainer = targetElm;
         }
+        const contentLanguage = getContentLanguage(editor);
+        if (contentLanguage) {
+            const langTarget = editor.inline ? targetElm : doc.documentElement;
+            DOM$6.setAttrib(langTarget, 'lang', contentLanguage);
+        }
         // It will not steal focus while setting contentEditable
         const body = editor.getBody();
         // disabled isn't valid on all body elements, so need to cast here
@@ -34408,7 +38804,6 @@
         editor.dom = DOMUtils(doc, {
             keep_values: true,
             // Note: Don't bind here, as the binding is handled via the `url_converter_scope`
-            // eslint-disable-next-line @typescript-eslint/unbound-method
             url_converter: editor.convertURL,
             url_converter_scope: editor,
             update_styles: true,
@@ -34417,6 +38812,7 @@
             schema: editor.schema,
             contentCssCors: shouldUseContentCssCors(editor),
             referrerPolicy: getReferrerPolicy(editor),
+            crossOrigin: getCrossOrigin(editor),
             onSetAttrib: (e) => {
                 editor.dispatch('SetAttrib', e);
             },
@@ -34429,21 +38825,24 @@
         editor.undoManager = UndoManager(editor);
         editor._nodeChangeDispatcher = new NodeChange(editor);
         editor._selectionOverrides = SelectionOverrides(editor);
-        setup$p(editor);
+        setup$b(editor);
+        setup$u(editor);
         setup$6(editor);
-        setup$n(editor);
+        if (shouldAllowNonEditable(editor)) {
+            setup$s(editor);
+        }
         if (!isRtc(editor)) {
             setup$5(editor);
             setup$1(editor);
         }
-        const caret = setup$b(editor);
-        setup$q(editor, caret);
-        setup$o(editor);
-        setup$r(editor);
-        setup$7(editor);
-        const setupRtcThunk = setup$t(editor);
+        const caret = setup$g(editor);
+        setup$v(editor, caret);
+        setup$t(editor);
+        setup$w(editor);
+        setup$7(editor, caret);
+        const setupRtcThunk = setup$z(editor);
         preInit(editor);
-        validateEditorLicenseKey(editor);
+        loadComponents(editor);
         setupRtcThunk.fold(() => {
             const cancelProgress = startProgress(editor);
             // eslint-disable-next-line @typescript-eslint/no-floating-promises
@@ -34472,7 +38871,7 @@
     const createIframeElement = (id, title, customAttrs, tabindex) => {
         const iframe = SugarElement.fromTag('iframe');
         // This can also be explicitly set by customAttrs, so do this first
-        tabindex.each((t) => set$4(iframe, 'tabindex', t));
+        tabindex.each((t) => set$5(iframe, 'tabindex', t));
         setAll$1(iframe, customAttrs);
         setAll$1(iframe, {
             id: id + '_ifr',
@@ -34487,24 +38886,28 @@
         let iframeHTML = getDocType(editor) + '<html><head>';
         // We only need to override paths if we have to
         // IE has a bug where it remove site absolute urls to relative ones if this is specified
-        if (getDocumentBaseUrl(editor) !== editor.documentBaseUrl) {
+        if (getDocumentBaseUrl(editor) !== editor.editorManager.documentBaseURL) {
             iframeHTML += '<base href="' + editor.documentBaseURI.getURI() + '" />';
         }
         iframeHTML += '<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />';
         const bodyId = getBodyId(editor);
         const bodyClass = getBodyClass(editor);
         const translatedAriaText = editor.translate(getIframeAriaText(editor));
+        // TINYMCE-13100: VoiceOver does not read the iframe title, so the body is labelled
+        // for it. VoiceOver only runs on macOS, and elsewhere the title is announced.
+        // The role goes with it, since aria-label on a generic role is a violation.
+        const iframeBodyAriaAttrs = Env.os.isMacOS() || Env.os.isiOS() ? `role="textbox" aria-multiline="true" aria-label="${translatedAriaText}"` : '';
         if (getContentSecurityPolicy(editor)) {
             iframeHTML += '<meta http-equiv="Content-Security-Policy" content="' + getContentSecurityPolicy(editor) + '" />';
         }
         iframeHTML += '</head>' +
-            `<body id="${bodyId}" class="mce-content-body ${bodyClass}" data-id="${editor.id}" aria-label="${translatedAriaText}">` +
+            `<body id="${bodyId}" class="mce-content-body ${bodyClass}" data-id="${editor.id}" ${iframeBodyAriaAttrs}>` +
             '<br>' +
             '</body></html>';
         return iframeHTML;
     };
     const createIframe = (editor, boxInfo) => {
-        const iframeTitle = Env.browser.isFirefox() ? getIframeAriaText(editor) : 'Rich Text Area';
+        const iframeTitle = getIframeAriaText(editor);
         const translatedTitle = editor.translate(iframeTitle);
         const tabindex = getOpt(SugarElement.fromDom(editor.getElement()), 'tabindex').bind(toInt);
         const ifr = createIframeElement(editor.id, translatedTitle, getIframeAttrs(editor), tabindex).dom;
@@ -34559,7 +38962,7 @@
     const DOM$4 = DOMUtils.DOM;
     const initPlugin = (editor, initializedPlugins, plugin) => {
         const Plugin = PluginManager.get(plugin);
-        const pluginUrl = PluginManager.urls[plugin] || editor.documentBaseUrl.replace(/\/$/, '');
+        const pluginUrl = PluginManager.urls[plugin] || editor.editorManager.documentBaseURL.replace(/\/$/, '');
         plugin = Tools.trim(plugin);
         if (Plugin && Tools.inArray(initializedPlugins, plugin) === -1) {
             if (editor.plugins[plugin]) {
@@ -34577,6 +38980,27 @@
                 pluginInitError(editor, plugin, e);
             }
         }
+    };
+    const initTooltipClosing = (editor) => {
+        const closeTooltipsListener = (event) => {
+            if (event.keyCode === VK.ESC && !event.defaultPrevented) {
+                each$e(editor.editorManager.get(), (ed) => {
+                    if (fireCloseTooltips(ed).isDefaultPrevented()) {
+                        event.preventDefault();
+                    }
+                });
+            }
+        };
+        document.addEventListener('keyup', closeTooltipsListener);
+        if (!editor.inline) {
+            editor.on('keyup', closeTooltipsListener);
+        }
+        editor.on('remove', () => {
+            document.removeEventListener('keyup', closeTooltipsListener);
+            if (!editor.inline) {
+                editor.off('keyup', closeTooltipsListener);
+            }
+        });
     };
     const trimLegacyPrefix = (name) => {
         // Themes and plugins can be prefixed with - to prevent them from being lazy loaded
@@ -34608,7 +39032,7 @@
             const Theme = ThemeManager.get(theme);
             editor.theme = Theme(editor, ThemeManager.urls[theme]) || {};
             if (isFunction(editor.theme.init)) {
-                editor.theme.init(editor, ThemeManager.urls[theme] || editor.documentBaseUrl.replace(/\/$/, ''));
+                editor.theme.init(editor, ThemeManager.urls[theme] || editor.editorManager.documentBaseURL.replace(/\/$/, ''));
             }
         }
         else {
@@ -34620,6 +39044,9 @@
         const model = getModel(editor);
         const Model = ModelManager.get(model);
         editor.model = Model(editor, ModelManager.urls[model]);
+    };
+    const initLicenseKeyManager = (editor) => {
+        LicenseKeyManagerLoader.init(editor);
     };
     const renderFromLoadedTheme = (editor) => {
         // Render UI
@@ -34685,8 +39112,10 @@
     const init = async (editor) => {
         editor.dispatch('ScriptsLoaded');
         initIcons(editor);
+        initTooltipClosing(editor);
         initTheme(editor);
         initModel(editor);
+        initLicenseKeyManager(editor);
         initPlugins(editor);
         const renderInfo = await renderThemeUi(editor);
         augmentEditorUiApi(editor, Optional.from(renderInfo.api).getOr({}));
@@ -34737,6 +39166,9 @@
             });
         }
     };
+    const loadLicenseKeyManager = (editor, suffix) => {
+        LicenseKeyManagerLoader.load(editor, suffix);
+    };
     const getIconsUrlMetaFromUrl = (editor) => Optional.from(getIconsUrl(editor))
         .filter(isNotEmpty)
         .map((url) => ({
@@ -34760,6 +39192,11 @@
     };
     const loadPlugins = (editor, suffix) => {
         const loadPlugin = (name, url) => {
+            // If licensekeymanager is included in the plugins list
+            // or through external_plugins, skip it
+            if (name === 'licensekeymanager') {
+                return;
+            }
             PluginManager.load(name, url).catch(() => {
                 pluginLoadError(editor, url, name);
             });
@@ -34786,15 +39223,18 @@
     const loadScripts = (editor, suffix) => {
         const scriptLoader = ScriptLoader.ScriptLoader;
         const initEditor = () => {
-            // If the editor has been destroyed or the theme and model haven't loaded then
+            // If the editor has been destroyed or the theme, model haven't loaded then
             // don't continue to load the editor
-            if (!editor.removed && isThemeLoaded(editor) && isModelLoaded(editor)) {
+            if (!editor.removed &&
+                isThemeLoaded(editor) &&
+                isModelLoaded(editor)) {
                 // eslint-disable-next-line @typescript-eslint/no-floating-promises
                 init(editor);
             }
         };
         loadTheme(editor, suffix);
         loadModel(editor, suffix);
+        loadLicenseKeyManager(editor, suffix);
         loadLanguage(scriptLoader, editor);
         loadIcons(scriptLoader, editor, suffix);
         loadPlugins(editor, suffix);
@@ -34830,7 +39270,7 @@
         });
         editor.ui.styleSheetLoader = getStyleSheetLoader(element, editor);
         // Hide target element early to prevent content flashing
-        if (!isInline$1(editor)) {
+        if (!isInline$2(editor)) {
             editor.orgVisibility = editor.getElement().style.visibility;
             editor.getElement().style.visibility = 'hidden';
         }
@@ -34893,6 +39333,202 @@
         loadScripts(editor, editor.suffix);
     };
 
+    const AvatarColors = [
+        '#E41B60', // Pink
+        '#AD1457', // Dark Pink
+        '#1939EC', // Indigo
+        '#001CB5', // Dark Indigo
+        '#648000', // Lime
+        '#465B00', // Dark Lime
+        '#006CE7', // Blue
+        '#0054B4', // Dark Blue
+        '#00838F', // Cyan
+        '#006064', // Dark Cyan
+        '#00866F', // Turquoise
+        '#004D40', // Dark Turquoise
+        '#51742F', // Green
+        '#385021', // Dark Green
+        '#CF4900', // Orange
+        '#A84600', // Dark Orange
+        '#CC0000', // Red
+        '#6A1B9A', // Dark Red
+        '#9C27B0', // Purple
+        '#6A00AB', // Dark Purple
+        '#3041BA', // Navy Blue
+        '#0A1877', // Dark Navy Blue
+        '#774433', // Brown
+        '#452B24', // Dark Brown
+        '#607D8B', // Blue Gray
+        '#455A64', // Dark Blue Gray
+    ];
+    const getFirstChar = (name) => {
+        if (Intl.Segmenter) {
+            const segmenter = new Intl.Segmenter();
+            const iterator = segmenter.segment(name)[Symbol.iterator]();
+            return `${iterator.next().value?.segment}`;
+        }
+        else {
+            return name.trim()[0];
+        }
+    };
+    /* For a given string returns integer between 0 and maxValue (inclusive).
+      This function is based on the djb2 hash algorithm reported by Dan Bernstein.
+      You can find more informations here: http://www.cse.yorku.ca/~oz/hash.html
+      The hashing algorithm is using bitwise operators to multiply by 32, and later to ensure a positive integer.
+      The result is then reduced to the range of 0 to maxValue using modulo operation.
+    */
+    const djb2Hash = (key, maxValue) => {
+        let hash = 5381;
+        for (let i = 0; i < key.length; i++) {
+            // eslint-disable-next-line no-bitwise
+            hash = ((hash << 5) + hash) + key.charCodeAt(i);
+        }
+        // eslint-disable-next-line no-bitwise
+        return (hash >>> 0) % (maxValue + 1);
+    };
+    const getColor = (id) => {
+        const colorIdx = djb2Hash(id ?? '', AvatarColors.length - 1);
+        return AvatarColors[colorIdx];
+    };
+    const generateAvatarSvg = (content, color, size) => {
+        const halfSize = size / 2;
+        return `<svg height="${size}" width="${size}" xmlns="http://www.w3.org/2000/svg">` +
+            `<circle cx="${halfSize}" cy="${halfSize}" r="${halfSize}" fill="${color}"/>` +
+            `<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" fill="#FFF" font-family="sans-serif" font-size="${halfSize}">` +
+            content +
+            `</text>` +
+            '</svg>';
+    };
+    /**
+     * Generates a data URL for an SVG avatar with the specified content, color, and size.
+     *
+     * @param content The text content to display in the avatar (typically a single character)
+     * @param color The background color of the avatar (hex color string)
+     * @param size The size of the avatar in pixels (width and height)
+     * @returns A data URL string containing the encoded SVG avatar
+     */
+    const generateAvatar = (content, color, size) => 'data:image/svg+xml,' + encodeURIComponent(generateAvatarSvg(content, color, size));
+    /**
+     * Generates a user avatar based on the user's name and ID.
+     *
+     * @param user User object containing id and name properties
+     * @param user.id Unique identifier used to determine the avatar color
+     * @param user.name User's name, first character will be displayed in the avatar
+     * @param config Configuration object for the avatar
+     * @param config.size The size of the avatar in pixels (defaults to 36)
+     * @returns A data URL string containing the encoded SVG avatar
+     */
+    const generateUserAvatar = (user, config = { size: 36 }) => generateAvatar(getFirstChar(user.name), getColor(user.id), config.size);
+
+    const userSchema = objOf([
+        required('id'),
+        optionString('name'),
+        optionString('avatar'),
+        option$1('custom')
+    ]);
+    const objectCat = (obj) => {
+        const result = {};
+        each$d(obj, (value, key) => {
+            value.each((v) => {
+                result[key] = v;
+            });
+        });
+        return result;
+    };
+    const validateResponse = (items) => {
+        if (!Array.isArray(items)) {
+            throw new Error('fetch_users must return an array');
+        }
+        const results = map$3(items, (item) => asRaw('Invalid user object', userSchema, item));
+        const { errors, values } = partition$1(results);
+        if (errors.length > 0) {
+            const formattedErrors = map$3(errors, (error, idx) => `User at index ${idx}: ${formatError(error)}`);
+            // eslint-disable-next-line no-console
+            console.warn('User validation errors:\n' + formattedErrors.join('\n'));
+        }
+        return map$3(values, (user) => {
+            const { id, name, avatar, ...rest } = user;
+            return {
+                id,
+                name: name.getOr(id),
+                avatar: avatar.getOr(generateUserAvatar({ id, name: name.getOr(id) })),
+                ...objectCat(rest),
+            };
+        });
+    };
+    const UserLookup = (editor) => {
+        const userCache = new Map();
+        const pendingResolvers = new Map();
+        const lookup = (userId) => Optional.from(userCache.get(userId));
+        const store = (user, userId) => {
+            userCache.set(userId, user);
+        };
+        const finallyReject = (userId, error) => Optional
+            .from(pendingResolvers.get(userId))
+            .each(({ reject }) => {
+            reject(error);
+            pendingResolvers.delete(userId);
+        });
+        const finallyResolve = (userId, user) => Optional
+            .from(pendingResolvers.get(userId))
+            .each(({ resolve }) => {
+            resolve(user);
+            pendingResolvers.delete(userId);
+        });
+        const fetchUsers = (userIds) => {
+            const fetchUsersFn = getFetchUsers(editor);
+            if (!Array.isArray(userIds)) {
+                return {};
+            }
+            else if (!fetchUsersFn) {
+                return mapToObject(userIds, (userId) => Promise.resolve({
+                    id: userId,
+                    name: userId,
+                    avatar: generateUserAvatar({ id: userId, name: userId })
+                }));
+            }
+            const uncachedIds = unique$1(filter$5((userIds), (userId) => !lookup(userId).isSome()));
+            each$e(uncachedIds, (userId) => {
+                const newPromise = new Promise((resolve, reject) => {
+                    pendingResolvers.set(userId, { resolve, reject });
+                });
+                store(newPromise, userId);
+            });
+            if (uncachedIds.length > 0) {
+                fetchUsersFn(uncachedIds)
+                    .then(validateResponse)
+                    .then((users) => {
+                    const foundUserIds = new Set(map$3(users, (user) => user.id));
+                    // Resolve found users
+                    each$e(users, (user) => finallyResolve(user.id, user));
+                    // Reject promises for users not found in the response
+                    each$e(uncachedIds, (userId) => {
+                        if (!foundUserIds.has(userId)) {
+                            finallyReject(userId, new Error(`User ${userId} not found`));
+                        }
+                    });
+                })
+                    .catch((error) => {
+                    each$e(uncachedIds, (userId) => finallyReject(userId, error instanceof Error ? error : new Error('Network error')));
+                });
+            }
+            return foldl(userIds, (acc, userId) => {
+                acc[userId] = lookup(userId).getOr(Promise.resolve({
+                    id: userId,
+                    name: userId,
+                    avatar: generateUserAvatar({ id: userId, name: userId })
+                }));
+                return acc;
+            }, {});
+        };
+        const userId = getUserId(editor);
+        return Object.freeze({
+            userId,
+            fetchUsers,
+        });
+    };
+    const createUserLookup = (editor) => UserLookup(editor);
+
     const setEditableRoot = (editor, state) => {
         if (editor._editableRoot !== state) {
             editor._editableRoot = state;
@@ -34930,7 +39566,7 @@
     };
     const getSection = (sectionResult, name, defaults = {}) => {
         const sections = sectionResult.sections();
-        const sectionOptions = get$a(sections, name).getOr({});
+        const sectionOptions = get$b(sections, name).getOr({});
         return Tools.extend({}, defaults, sectionOptions);
     };
     const hasSection = (sectionResult, name) => {
@@ -34945,7 +39581,7 @@
             table_grid: false, // Table grid relies on hover, which isn't available for touch devices so use the dialog instead
             object_resizing: false, // No nice way to do object resizing at this stage
             resize: false, // Editor resize doesn't make sense on mobile
-            toolbar_mode: get$a(mobileOptions, 'toolbar_mode').getOr('scrolling'), // Use the default side-scrolling toolbar for tablets/phones
+            toolbar_mode: get$b(mobileOptions, 'toolbar_mode').getOr('scrolling'), // Use the default side-scrolling toolbar for tablets/phones
             toolbar_sticky: false // Only enable sticky toolbar on desktop by default
         };
         const defaultPhoneOptions = {
@@ -34957,8 +39593,7 @@
         };
     };
     const getExternalPlugins = (overrideOptions, options) => {
-        var _a;
-        const userDefinedExternalPlugins = (_a = options.external_plugins) !== null && _a !== void 0 ? _a : {};
+        const userDefinedExternalPlugins = options.external_plugins ?? {};
         if (overrideOptions && overrideOptions.external_plugins) {
             return Tools.extend({}, overrideOptions.external_plugins, userDefinedExternalPlugins);
         }
@@ -34996,9 +39631,8 @@
         return isMobileDevice && hasSection(sectionResult, 'mobile');
     };
     const combineOptions = (isMobileDevice, isPhone, defaultOptions, defaultOverrideOptions, options) => {
-        var _a;
         // Use mobile mode by default on phones, so patch in the mobile override options
-        const deviceOverrideOptions = isMobileDevice ? { mobile: getMobileOverrideOptions((_a = options.mobile) !== null && _a !== void 0 ? _a : {}, isPhone) } : {};
+        const deviceOverrideOptions = isMobileDevice ? { mobile: getMobileOverrideOptions(options.mobile ?? {}, isPhone) } : {};
         const sectionResult = extractSections(['mobile'], deepMerge(deviceOverrideOptions, options));
         const extendedOptions = Tools.extend(
         // Default options
@@ -35073,7 +39707,7 @@
                 try {
                     doc.execCommand(command);
                 }
-                catch (_a) {
+                catch {
                     // Command failed
                     failed = true;
                 }
@@ -35195,7 +39829,7 @@
     const getSpecifiedFontProp = (propName, rootElm, elm) => {
         const getProperty = (elm) => getRaw$1(elm, propName).orThunk(() => {
             if (isFont(elm)) {
-                return get$a(legacyPropNames, propName).bind((legacyPropName) => getOpt(elm, legacyPropName));
+                return get$b(legacyPropNames, propName).bind((legacyPropName) => getOpt(elm, legacyPropName));
             }
             else {
                 return Optional.none();
@@ -35210,7 +39844,7 @@
     const getComputedFontProp = (propName, elm) => Optional.from(DOMUtils.DOM.getStyle(elm, propName, true));
     const getFontProp = (propName) => (rootElm, elm) => Optional.from(elm)
         .map(SugarElement.fromDom)
-        .filter(isElement$7)
+        .filter(isElement$8)
         .bind((element) => getSpecifiedFontProp(propName, rootElm, element.dom)
         .or(getComputedFontProp(propName, element.dom)))
         .getOr('');
@@ -35231,7 +39865,7 @@
     const bindRange = (editor, binder) => getCaretElement(editor)
         .orThunk(curry(findFirstCaretElement, editor))
         .map(SugarElement.fromDom)
-        .filter(isElement$7)
+        .filter(isElement$8)
         .bind(binder);
     const mapRange = (editor, mapper) => bindRange(editor, compose1(Optional.some, mapper));
 
@@ -35286,8 +39920,8 @@
         const specifiedStyle = closest$1(elm, (elm) => getRaw$1(elm, 'line-height'), curry(eq, root));
         const computedStyle = () => {
             // Css.get returns computed values (in px), and parseFloat will strip any non-number suffix
-            const lineHeight = parseFloat(get$7(elm, 'line-height'));
-            const fontSize = parseFloat(get$7(elm, 'font-size'));
+            const lineHeight = parseFloat(get$8(elm, 'line-height'));
+            const fontSize = parseFloat(get$8(elm, 'font-size'));
             return String(lineHeight / fontSize);
         };
         return specifiedStyle.getOrThunk(computedStyle);
@@ -35322,8 +39956,7 @@
                 lineHeightAction(editor, value);
             },
             'Lang': (command, _ui, lang) => {
-                var _a;
-                toggleFormat(command, { value: lang.code, customValue: (_a = lang.customCode) !== null && _a !== void 0 ? _a : null });
+                toggleFormat(command, { value: lang.code, customValue: lang.customCode ?? null });
             },
             'RemoveFormat': (command) => {
                 editor.formatter.remove(command);
@@ -35382,6 +40015,7 @@
         });
         editor.editorCommands.addCommands({
             Outdent: () => canOutdent(editor),
+            Indent: () => canIndent(editor),
         }, 'state');
     };
 
@@ -35394,7 +40028,7 @@
             const anchor = editor.dom.getParent(editor.selection.getNode(), 'a');
             if (isObject(linkDetails) && isString(linkDetails.href)) {
                 // Spaces are never valid in URLs and it's a very common mistake for people to make so we fix it here.
-                linkDetails.href = linkDetails.href.replace(/ /g, '%20');
+                linkDetails.href = linkDetails.href.replace(/ /g, '%20').replace(/&amp;/g, '&');
                 // Remove existing links if there could be child links or that the href isn't specified
                 if (!anchor || !linkDetails.href) {
                     editor.formatter.remove('link');
@@ -35441,7 +40075,7 @@
         if (!root || !root.isContentEditable) {
             return;
         }
-        const insertFn = before ? before$3 : after$4;
+        const insertFn = before ? before$4 : after$4;
         const newBlockName = getForcedRootBlock(editor);
         getTopParentBlock(editor, node, root, container).each((parentBlock) => {
             const newBlock = createNewBlock(editor, container, parentBlock.dom, root, false, newBlockName);
@@ -35484,7 +40118,7 @@
             mceSelectNodeDepth: (_command, _ui, value) => {
                 let counter = 0;
                 editor.dom.getParent(editor.selection.getNode(), (node) => {
-                    if (isElement$6(node) && counter++ === value) {
+                    if (isElement$7(node) && counter++ === value) {
                         editor.selection.select(node);
                         return false;
                     }
@@ -35510,7 +40144,7 @@
     const registerExecCommands = (editor) => {
         editor.editorCommands.addCommands({
             mceRemoveNode: (_command, _ui, value) => {
-                const node = value !== null && value !== void 0 ? value : editor.selection.getNode();
+                const node = value ?? editor.selection.getNode();
                 // Make sure that the body node isn't removed
                 if (node !== editor.getBody()) {
                     const bm = editor.selection.getBookmark();
@@ -35522,7 +40156,7 @@
                 editor.getWin().print();
             },
             mceFocus: (_command, _ui, value) => {
-                focus(editor, value === true);
+                focus(editor, value);
             },
             mceToggleVisualAid: () => {
                 editor.hasVisual = !editor.hasVisual;
@@ -35548,8 +40182,9 @@
     const selectionSafeCommands = ['toggleview'];
     const isSelectionSafeCommand = (command) => contains$2(selectionSafeCommands, command.toLowerCase());
     class EditorCommands {
+        editor;
+        commands = { state: {}, exec: {}, value: {} };
         constructor(editor) {
-            this.commands = { state: {}, exec: {}, value: {} };
             this.editor = editor;
         }
         /**
@@ -35566,12 +40201,12 @@
         execCommand(command, ui = false, value, args) {
             const editor = this.editor;
             const lowerCaseCommand = command.toLowerCase();
-            const skipFocus = args === null || args === void 0 ? void 0 : args.skip_focus;
+            const skipFocus = args?.skip_focus;
             if (editor.removed) {
                 return false;
             }
             if (lowerCaseCommand !== 'mcefocus') {
-                if (!/^(mceAddUndoLevel|mceEndUndoLevel)$/i.test(lowerCaseCommand) && !skipFocus) {
+                if (!/^(mceAddUndoLevel|mceEndUndoLevel|toggleview)$/i.test(lowerCaseCommand) && !skipFocus) {
                     editor.focus();
                 }
                 else {
@@ -35584,8 +40219,8 @@
             }
             const func = this.commands.exec[lowerCaseCommand];
             if (isFunction(func)) {
-                func(lowerCaseCommand, ui, value);
-                editor.dispatch('ExecCommand', { command, ui, value });
+                func(lowerCaseCommand, ui, value, args);
+                editor.dispatch('ExecCommand', { command, ui, value, args });
                 return true;
             }
             return false;
@@ -35636,7 +40271,25 @@
         }
         addCommand(command, callback, scope) {
             const lowerCaseCommand = command.toLowerCase();
-            this.commands.exec[lowerCaseCommand] = (_command, ui, value) => callback.call(scope !== null && scope !== void 0 ? scope : this.editor, ui, value);
+            this.commands.exec[lowerCaseCommand] = (_command, ui, value, args) => callback.call(scope ?? this.editor, ui, value, args);
+        }
+        /**
+         * Removes a command from the command collection.
+         *
+         * @method removeCommand
+         * @param {String} command Command name to remove.
+         * @param {String} type Optional type to remove, defaults to removing all types. Can be 'exec', 'state', 'value', or omitted for all.
+         */
+        removeCommand(command, type) {
+            const lowerCaseCommand = command.toLowerCase();
+            if (type) {
+                delete this.commands[type][lowerCaseCommand];
+            }
+            else {
+                delete this.commands.exec[lowerCaseCommand];
+                delete this.commands.state[lowerCaseCommand];
+                delete this.commands.value[lowerCaseCommand];
+            }
         }
         /**
          * Returns true/false if the command is supported or not.
@@ -35655,10 +40308,10 @@
             }
         }
         addQueryStateHandler(command, callback, scope) {
-            this.commands.state[command.toLowerCase()] = () => callback.call(scope !== null && scope !== void 0 ? scope : this.editor);
+            this.commands.state[command.toLowerCase()] = () => callback.call(scope ?? this.editor);
         }
         addQueryValueHandler(command, callback, scope) {
-            this.commands.value[command.toLowerCase()] = () => callback.call(scope !== null && scope !== void 0 ? scope : this.editor);
+            this.commands.value[command.toLowerCase()] = () => callback.call(scope ?? this.editor);
         }
     }
 
@@ -35689,8 +40342,11 @@
         static isNative(name) {
             return !!nativeEvents[name.toLowerCase()];
         }
+        settings;
+        scope;
+        toggleEvent;
+        bindings = {};
         constructor(settings) {
-            this.bindings = {};
             this.settings = settings || {};
             this.scope = this.settings.scope || this;
             this.toggleEvent = this.settings.toggleEvent || never;
@@ -35723,7 +40379,7 @@
          */
         dispatch(name, args) {
             const lcName = name.toLowerCase();
-            const event = normalize$3(lcName, args !== null && args !== void 0 ? args : {}, this.scope);
+            const event = normalize$3(lcName, args ?? {}, this.scope);
             if (this.settings.beforeFire) {
                 this.settings.beforeFire(event);
             }
@@ -35915,7 +40571,7 @@
     const Observable = {
         /**
          * Fires the specified event by name. Consult the
-         * <a href="https://www.tiny.cloud/docs/tinymce/7/events/">event reference</a> for more details on each event.
+         * <a href="https://www.tiny.cloud/docs/tinymce/8/events/">event reference</a> for more details on each event.
          * <br>
          * <em>Deprecated in TinyMCE 6.0 and has been marked for removal in TinyMCE 9.0. Use <code>dispatch</code> instead.</em>
          *
@@ -35929,13 +40585,12 @@
          * instance.fire('event', {...});
          */
         fire(name, args, bubble) {
-            // eslint-disable-next-line no-console
-            console.warn('The "fire" event api has been deprecated and will be removed in TinyMCE 9. Use "dispatch" instead.', new Error().stack);
+            logFeatureDeprecationWarning('fire');
             return this.dispatch(name, args, bubble);
         },
         /**
          * Dispatches the specified event by name. Consult the
-         * <a href="https://www.tiny.cloud/docs/tinymce/7/events/">event reference</a> for more details on each event.
+         * <a href="https://www.tiny.cloud/docs/tinymce/8/events/">event reference</a> for more details on each event.
          *
          * @method dispatch
          * @param {String} name Name of the event to dispatch.
@@ -35949,7 +40604,7 @@
             const self = this;
             // Prevent all events except the remove/detach event after the instance has been removed
             if (self.removed && name !== 'remove' && name !== 'detach') {
-                return normalize$3(name.toLowerCase(), args !== null && args !== void 0 ? args : {}, self);
+                return normalize$3(name.toLowerCase(), args ?? {}, self);
             }
             const dispatcherArgs = getEventDispatcher(self).dispatch(name, args);
             // Bubble event up to parents
@@ -35964,7 +40619,7 @@
         },
         /**
          * Binds an event listener to a specific event by name. Consult the
-         * <a href="https://www.tiny.cloud/docs/tinymce/7/events/">event reference</a> for more details on each event.
+         * <a href="https://www.tiny.cloud/docs/tinymce/8/events/">event reference</a> for more details on each event.
          *
          * @method on
          * @param {String} name Event name or space separated list of events to bind.
@@ -35981,7 +40636,7 @@
         },
         /**
          * Unbinds an event listener to a specific event by name. Consult the
-         * <a href="https://www.tiny.cloud/docs/tinymce/7/events/">event reference</a> for more details on each event.
+         * <a href="https://www.tiny.cloud/docs/tinymce/8/events/">event reference</a> for more details on each event.
          *
          * @method off
          * @param {String?} name Name of the event to unbind.
@@ -36002,7 +40657,7 @@
         },
         /**
          * Bind the event callback and once it fires the callback is removed. Consult the
-         * <a href="https://www.tiny.cloud/docs/tinymce/7/events/">event reference</a> for more details on each event.
+         * <a href="https://www.tiny.cloud/docs/tinymce/8/events/">event reference</a> for more details on each event.
          *
          * @method once
          * @param {String} name Name of the event to bind.
@@ -36232,7 +40887,7 @@
                 case 'object[]':
                     return (val) => isArrayOf(val, isObject);
                 case 'regexp':
-                    return (val) => is$4(val, RegExp);
+                    return (val) => is$5(val, RegExp);
                 default:
                     return always;
             }
@@ -36241,7 +40896,7 @@
     };
     const isBuiltInSpec = (spec) => isString(spec.processor);
     const getErrorMessage = (message, result) => {
-        const additionalText = isEmpty$3(result.message) ? '' : `. ${result.message}`;
+        const additionalText = isEmpty$5(result.message) ? '' : `. ${result.message}`;
         return message + additionalText;
     };
     const isValidResult = (result) => result.valid;
@@ -36294,12 +40949,12 @@
                 processor
             };
             // Setup the initial values
-            const initValue = get$a(values, name).orThunk(() => get$a(initialOptions, name));
+            const initValue = get$b(values, name).orThunk(() => get$b(initialOptions, name));
             initValue.each((value) => setValue(name, value, processor));
         };
         const isRegistered = (name) => has$2(registry, name);
-        const get = (name) => get$a(values, name)
-            .orThunk(() => get$a(registry, name).map((spec) => spec.default))
+        const get = (name) => get$b(values, name)
+            .orThunk(() => get$b(registry, name).map((spec) => spec.default))
             .getOrUndefined();
         const set = (name, value) => {
             if (!isRegistered(name)) {
@@ -36359,14 +41014,14 @@
     };
 
     const setContentEditable = (elm, state) => {
-        elm.dom.contentEditable = state ? 'true' : 'false';
+        elm.dom.contentEditable = 'true' ;
     };
     const toggleReadOnly = (editor, state) => {
         const body = SugarElement.fromDom(editor.getBody());
         if (state) {
             editor.readonly = true;
             if (editor.hasEditableRoot()) {
-                setContentEditable(body, true);
+                setContentEditable(body);
             }
             disableEditor(editor);
         }
@@ -36593,9 +41248,10 @@
         return shortcut;
     };
     class Shortcuts {
+        editor;
+        shortcuts = {};
+        pendingPatterns = [];
         constructor(editor) {
-            this.shortcuts = {};
-            this.pendingPatterns = [];
             this.editor = editor;
             const self = this;
             editor.on('keyup keypress keydown', (e) => {
@@ -36722,7 +41378,7 @@
              * Emoticons and Charmap use an autocompleter.
              * <br>
              * For information on creating an autocompleter, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/autocompleter/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/autocompleter/">
              * UI Components - Autocompleter</a>.
              *
              * @method addAutocompleter
@@ -36735,7 +41391,7 @@
              * via keyboard navigation controls.
              * <br>
              * For information on creating a basic toolbar button, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-basic-toolbar-button/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-basic-toolbar-button/">
              * UI Components - Types of toolbar buttons: Basic button</a>.
              *
              * @method addButton
@@ -36752,7 +41408,7 @@
              * contextual input form appears allowing for quick changes to the url field.
              * <br>
              * For information on creating context forms, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/contextform/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/contextform/">
              * UI Components - Context forms</a>.
              *
              * @method addContextForm
@@ -36765,7 +41421,7 @@
              * for example, the cursor is inside a table.
              * <br>
              * For information on creating context menus, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/contextmenu/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/contextmenu/">
              * UI Components - Context Menu</a>.
              *
              * @method addContextMenu
@@ -36778,7 +41434,7 @@
              * the cursor is on an image element.
              * <br>
              * For information on creating context toolbars, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/contexttoolbar/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/contexttoolbar/">
              * UI Components - Context Toolbar</a>.
              *
              * @method addContextToolbar
@@ -36805,7 +41461,7 @@
              * addNestedMenuItem or addToggleMenuItem.
              * <br>
              * For information on creating a toolbar menu button, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-menu-toolbar-button/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-menu-toolbar-button/">
              * UI Components - Types of toolbar buttons: Menu button</a>.
              *
              * @method addMenuButton
@@ -36818,7 +41474,7 @@
              * via keyboard navigation controls.
              * <br>
              * For information on creating a basic menu item, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/creating-custom-menu-items/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/creating-custom-menu-items/">
              * UI Components - Custom menu items: Basic menu items</a>.
              *
              * @method addMenuItem
@@ -36832,7 +41488,7 @@
              * created by addMenuItem, addNestedMenuItem or addToggleMenuItem.
              * <br>
              * For information on creating a nested menu item, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-nested-menu-items/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-nested-menu-items/">
              * UI Components - Custom menu items: Nested menu items</a>.
              *
              * @method addNestedMenuItem
@@ -36850,7 +41506,7 @@
              * sidebar for its Ui components.
              * <br>
              * For information on creating a custom sidebar, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/customsidebar/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/customsidebar/">
              * UI Components - Custom sidebar</a>.
              *
              * @method addSidebar
@@ -36863,7 +41519,7 @@
              * a split button to simplify its functionality.
              * <br>
              * For information on creating a split toolbar button, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-split-toolbar-button/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-split-toolbar-button/">
              * UI Components - Types of toolbar buttons: Split button</a>.
              *
              * @method addSplitButton
@@ -36876,7 +41532,7 @@
              * be set in the configuration.
              * <br>
              * For information on creating a toggle toolbar button, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-toggle-toolbar-button/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-toggle-toolbar-button/">
              * UI Components - Types of toolbar buttons: Toggle button</a>.
              *
              * @method addToggleButton
@@ -36891,7 +41547,7 @@
              * <strong>Note:</strong> Group toolbar buttons can only be used when using the floating toolbar mode.
              * <br>
              * For information on creating a group toolbar button, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-group-toolbar-button/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-group-toolbar-button/">
              * UI Components - Types of toolbar buttons: Group toolbar button</a>.
              *
              * @method addGroupToolbarButton
@@ -36904,7 +41560,7 @@
              * showing a tick in the menu item to represent state.
              * <br>
              * For information on creating a toggle menu item, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-toggle-menu-items/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-toggle-menu-items/">
              * UI Components - Custom menu items: Toggle menu items</a>.
              *
              * @method addToggleMenuItem
@@ -36923,7 +41579,7 @@
              * The ToggleView command can be queried for its current state.
              * <br>
              * For information on creating a custom view, see:
-             * <a href="https://www.tiny.cloud/docs/tinymce/7/custom-view/">
+             * <a href="https://www.tiny.cloud/docs/tinymce/8/custom-view/">
              * UI Components - Custom view</a>.
              *
              * @method addView
@@ -36951,12 +41607,194 @@
     // Shorten these names
     const DOM$1 = DOMUtils.DOM;
     const extend = Tools.extend, each$1 = Tools.each;
+    // TINYMCE-15348: URI can parse a URL differently than the browser, e.g. it reads `example.com` as the host of `https://youtube.com\@example.com/`
+    // and keeps `\` and repeated `/` in paths, so a converted URL like `//attacker.invalid/x` or `/\attacker.invalid/x` can resolve to another origin.
+    // So the browser decides whether the converted URL still points to the same origin as the original.
+    const keepsOrigin = (url, converted, documentBaseURI) => {
+        try {
+            const base = new URL(documentBaseURI.getURI());
+            if (base.protocol !== 'http:' && base.protocol !== 'https:') {
+                return true;
+            }
+            const origin = new URL(url, base).origin;
+            return origin === base.origin && new URL(converted, base).origin === origin;
+        }
+        catch {
+            return true;
+        }
+    };
     /**
      * Include Editor API docs.
      *
      * @include ../../../../../tools/docs/tinymce.Editor.js
      */
     class Editor {
+        baseUri;
+        /**
+         * Editor instance id, normally the same as the div/textarea that was replaced.
+         *
+         * @property id
+         * @type String
+         */
+        id;
+        /**
+         * A uuid string to uniquely identify an editor across any page.
+         *
+         * @property editorUid
+         * @type String
+         */
+        editorUid;
+        /**
+         * Name/Value object containing plugin instances.
+         *
+         * @property plugins
+         * @type Object
+         * @example
+         * // Execute a method inside a plugin directly
+         * tinymce.activeEditor.plugins.someplugin.someMethod();
+         */
+        plugins = {};
+        /**
+         * URI object to document configured for the TinyMCE instance.
+         *
+         * @property documentBaseURI
+         * @type tinymce.util.URI
+         * @example
+         * // Get relative URL from the location of document_base_url
+         * tinymce.activeEditor.documentBaseURI.toRelative('/somedir/somefile.htm');
+         *
+         * // Get absolute URL from the location of document_base_url
+         * tinymce.activeEditor.documentBaseURI.toAbsolute('somefile.htm');
+         */
+        documentBaseURI;
+        /**
+         * URI object to current document that holds the TinyMCE editor instance.
+         *
+         * @property baseURI
+         * @type tinymce.util.URI
+         * @example
+         * // Get relative URL from the location of the API
+         * tinymce.activeEditor.baseURI.toRelative('/somedir/somefile.htm');
+         *
+         * // Get absolute URL from the location of the API
+         * tinymce.activeEditor.baseURI.toAbsolute('somefile.htm');
+         */
+        baseURI;
+        /**
+         * Array with CSS files to load into the iframe.
+         *
+         * @property contentCSS
+         * @type Array
+         */
+        contentCSS = [];
+        /**
+         * Array of CSS styles to add to head of document when the editor loads.
+         *
+         * @property contentStyles
+         * @type Array
+         */
+        contentStyles = [];
+        /**
+         * Editor ui components
+         *
+         * @property ui
+         * @type tinymce.editor.ui.Ui
+         */
+        ui;
+        /**
+         * Editor mode API
+         *
+         * @property mode
+         * @type tinymce.EditorMode
+         */
+        mode;
+        /**
+         * Editor options API
+         *
+         * @property options
+         * @type tinymce.EditorOptions
+         */
+        options;
+        /**
+         * Editor upload API
+         *
+         * @property editorUpload
+         * @type tinymce.EditorUpload
+         */
+        editorUpload;
+        /**
+         * Editor user lookup API
+         *
+         * @property userLookup
+         * @type tinymce.UserLookup
+         */
+        userLookup;
+        shortcuts;
+        loadedCSS = {};
+        editorCommands;
+        suffix;
+        editorManager;
+        hidden;
+        inline;
+        hasVisual;
+        isNotDirty = false;
+        // Arguments set later, for example by InitContentBody.ts
+        // Note that these may technically be undefined up until PreInit (or similar) has fired,
+        // however the types are aimed at an initialised editor for ease of use.
+        annotator;
+        bodyElement;
+        bookmark; // Note: Intentionally any so as to not expose Optional
+        composing = false;
+        container;
+        contentAreaContainer;
+        contentDocument;
+        contentWindow;
+        delegates;
+        destroyed = false;
+        dom;
+        editorContainer;
+        eventRoot;
+        formatter;
+        formElement;
+        formEventDelegate;
+        hasHiddenInput = false;
+        iframeElement = null;
+        iframeHTML;
+        initialized = false;
+        notificationManager;
+        orgDisplay;
+        orgVisibility;
+        parser;
+        quirks;
+        readonly = false;
+        removed = false;
+        schema;
+        selection;
+        serializer;
+        startContent = '';
+        targetElm;
+        theme;
+        model;
+        undoManager;
+        windowManager;
+        licenseKeyManager;
+        _beforeUnload;
+        _eventDispatcher;
+        _nodeChangeDispatcher;
+        _pendingNativeEvents = [];
+        _selectionOverrides;
+        _skinLoaded = false;
+        _editableRoot = true;
+        // EditorObservable patches
+        bindPendingEventDelegates;
+        toggleNativeEvent;
+        unbindAllNativeEvents;
+        fire;
+        dispatch;
+        on;
+        off;
+        once;
+        hasEventListeners;
         /**
          * Constructs a editor instance by id.
          *
@@ -36967,53 +41805,17 @@
          * @param {tinymce.EditorManager} editorManager EditorManager instance.
          */
         constructor(id, options, editorManager) {
-            /**
-             * Name/Value object containing plugin instances.
-             *
-             * @property plugins
-             * @type Object
-             * @example
-             * // Execute a method inside a plugin directly
-             * tinymce.activeEditor.plugins.someplugin.someMethod();
-             */
-            this.plugins = {};
-            /**
-             * Array with CSS files to load into the iframe.
-             *
-             * @property contentCSS
-             * @type Array
-             */
-            this.contentCSS = [];
-            /**
-             * Array of CSS styles to add to head of document when the editor loads.
-             *
-             * @property contentStyles
-             * @type Array
-             */
-            this.contentStyles = [];
-            this.loadedCSS = {};
-            this.isNotDirty = false;
-            this.composing = false;
-            this.destroyed = false;
-            this.hasHiddenInput = false;
-            this.iframeElement = null;
-            this.initialized = false;
-            this.readonly = false;
-            this.removed = false;
-            this.startContent = '';
-            this._pendingNativeEvents = [];
-            this._skinLoaded = false;
-            this._editableRoot = true;
             this.editorManager = editorManager;
-            this.documentBaseUrl = editorManager.documentBaseURL;
             // Patch in the EditorObservable functions
             extend(this, EditorObservable);
             const self = this;
             this.id = id;
+            this.editorUid = uuidV4();
             this.hidden = false;
             const normalizedOptions = normalizeOptions(editorManager.defaultOptions, options);
             this.options = create$4(self, normalizedOptions, options);
             register$7(self);
+            this.userLookup = createUserLookup(this);
             const getOption = this.options.get;
             if (getOption('deprecation_warnings')) {
                 logWarnings(options, normalizedOptions);
@@ -37033,6 +41835,14 @@
                 ScriptLoader.ScriptLoader._setReferrerPolicy(referrerPolicy);
                 DOMUtils.DOM.styleSheetLoader._setReferrerPolicy(referrerPolicy);
             }
+            ScriptLoader.ScriptLoader._setCrossOrigin((url) => {
+                const crossOrigin = getCrossOrigin(self);
+                return crossOrigin(url, 'script');
+            });
+            DOMUtils.DOM.styleSheetLoader._setCrossOrigin((url) => {
+                const crossOrigin = getCrossOrigin(self);
+                return crossOrigin(url, 'stylesheet');
+            });
             const contentCssCors = hasContentCssCors(self);
             if (isNonNullable(contentCssCors)) {
                 DOMUtils.DOM.styleSheetLoader._setContentCssCors(contentCssCors);
@@ -37044,7 +41854,7 @@
                 base_uri: this.baseUri
             });
             this.baseURI = this.baseUri;
-            this.inline = isInline$1(self);
+            this.inline = isInline$2(self);
             this.hasVisual = isVisualAidsEnabled(self);
             this.shortcuts = new Shortcuts(this);
             this.editorCommands = new EditorCommands(this);
@@ -37062,6 +41872,12 @@
                 isEnabled: always
             };
             this.mode = create$3(self);
+            // Lock certain properties to reduce misuse
+            Object.defineProperty(this, 'editorUid', {
+                writable: false,
+                configurable: false,
+                enumerable: true,
+            });
             // Call setup
             editorManager.dispatch('SetupEditor', { editor: this });
             const setupCallback = getSetupCallback(self);
@@ -37082,7 +41898,12 @@
          * it will also place DOM focus inside the editor.
          *
          * @method focus
-         * @param {Boolean} skipFocus Skip DOM focus. Just set is as the active editor.
+         * @param {Boolean/Object} skipFocus If true, skip DOM focus and only set this editor as the active editor. If an object, focus the editor and optionally control scrolling.
+         * @param {Boolean} skipFocus.scrollToSelection If false, focuses the editor without scrolling the selection into view. Defaults to true.
+         * @example
+         * tinymce.activeEditor.focus();
+         * tinymce.activeEditor.focus(true);
+         * tinymce.activeEditor.focus({ scrollToSelection: false });
          */
         focus(skipFocus) {
             this.execCommand('mceFocus', false, skipFocus);
@@ -37336,13 +42157,12 @@
          *
          * @method load
          * @param {Object} args Optional content object, this gets passed around through the whole load process.
-         * @return {String} HTML string that got set into the editor.
          */
         load(args = {}) {
             const self = this;
             const elm = self.getElement();
             if (self.removed) {
-                return '';
+                return;
             }
             if (elm) {
                 const loadArgs = {
@@ -37350,17 +42170,13 @@
                     load: true
                 };
                 const value = isTextareaOrInput(elm) ? elm.value : elm.innerHTML;
-                const html = self.setContent(value, loadArgs);
+                self.setContent(value, loadArgs);
                 if (!loadArgs.no_events) {
                     self.dispatch('LoadContent', {
                         ...loadArgs,
                         element: elm
                     });
                 }
-                return html;
-            }
-            else {
-                return '';
             }
         }
         /**
@@ -37421,7 +42237,7 @@
             return html;
         }
         setContent(content, args) {
-            return setContent(this, content, args);
+            setContent(this, content, args);
         }
         getContent(args) {
             return getContent(this, args);
@@ -37450,10 +42266,10 @@
             // Set the editor content
             if (initialContent === undefined) {
                 // editor.startContent is generated by using the `raw` format, so we should set it the same way
-                setContent(this, this.startContent, { format: 'raw' });
+                setContent(this, this.startContent, { initial: true, format: 'raw' });
             }
             else {
-                setContent(this, initialContent);
+                setContent(this, initialContent, { initial: true });
             }
             // Update the editor/undo manager state
             this.undoManager.reset();
@@ -37576,9 +42392,8 @@
          * @return {Element} The root element of the editable area.
          */
         getBody() {
-            var _a, _b;
             const doc = this.getDoc();
-            return (_b = (_a = this.bodyElement) !== null && _a !== void 0 ? _a : doc === null || doc === void 0 ? void 0 : doc.body) !== null && _b !== void 0 ? _b : null;
+            return this.bodyElement ?? doc?.body ?? null;
         }
         /**
          * URL converter function this gets executed each time a user adds an img, a or
@@ -37610,13 +42425,10 @@
             if (urlObject.protocol !== 'http' && urlObject.protocol !== 'https' && urlObject.protocol !== '') {
                 return url;
             }
-            // Convert to relative
-            if (getOption('relative_urls')) {
-                return self.documentBaseURI.toRelative(url);
-            }
-            // Convert to absolute
-            url = self.documentBaseURI.toAbsolute(url, getOption('remove_script_host'));
-            return url;
+            const converted = getOption('relative_urls')
+                ? self.documentBaseURI.toRelative(url)
+                : self.documentBaseURI.toAbsolute(url, getOption('remove_script_host'));
+            return keepsOrigin(url, converted, self.documentBaseURI) ? converted : url;
         }
         /**
          * Adds visual aids for tables, anchors, etc so they can be more easily edited inside the editor.
@@ -37644,6 +42456,21 @@
          */
         hasEditableRoot() {
             return hasEditableRoot(this);
+        }
+        /**
+         * Announces a message to screen readers via the page-wide aria-live region, without shifting focus.
+         * Delegates to {@link tinymce.dom.AriaAnnouncer#announce}.
+         *
+         * @method announce
+         * @param {String} message The message to announce to screen readers.
+         * @param {Object} options Optional settings.
+         * @param {Boolean} options.assertive If true, uses aria-live="assertive" (role="alert") instead of polite.
+         * @example
+         * tinymce.activeEditor.announce('Bold on');
+         * tinymce.activeEditor.announce('Error occurred', { assertive: true });
+         */
+        announce(message, options) {
+            AriaAnnouncer.announce(message, options);
         }
         /**
          * Removes the editor from the dom and tinymce collection.
@@ -37750,26 +42577,33 @@
         documentBaseURL: null,
         suffix: null,
         /**
+         * A uuid string to anonymously identify the page tinymce is loaded in
+         *
+         * @property pageUid
+         * @type String
+         */
+        pageUid: uuidV4(),
+        /**
          * Major version of TinyMCE build.
          *
          * @property majorVersion
          * @type String
          */
-        majorVersion: '7',
+        majorVersion: '8',
         /**
          * Minor version of TinyMCE build.
          *
          * @property minorVersion
          * @type String
          */
-        minorVersion: '9.1',
+        minorVersion: '11.1',
         /**
          * Release date of TinyMCE build.
          *
          * @property releaseDate
          * @type String
          */
-        releaseDate: '2025-05-29',
+        releaseDate: '2026-12-03',
         /**
          * Collection of language pack data.
          *
@@ -37867,7 +42701,13 @@
              * @type String
              */
             self.suffix = suffix;
-            setup$w(self);
+            setup$C(self);
+            // Lock certain properties to reduce misuse
+            each$e(['majorVersion', 'minorVersion', 'releaseDate', 'pageUid', '_addLicenseKeyManager'], (property) => Object.defineProperty(self, property, {
+                writable: false,
+                configurable: false,
+                enumerable: true,
+            }));
         },
         /**
          * Overrides the default options for editor instances. The <code>overrideDefaults</code> method replaces the <code>defaultOptions</code>, including any set by a previous call to the <code>overrideDefaults</code> method.
@@ -37908,7 +42748,7 @@
         /**
          * Initializes a set of editors. This method will create editors based on various settings.
          * <br /><br />
-         * For information on basic usage of <code>init</code>, see: <a href="https://www.tiny.cloud/docs/tinymce/7/basic-setup/">Basic setup</a>.
+         * For information on basic usage of <code>init</code>, see: <a href="https://www.tiny.cloud/docs/tinymce/8/basic-setup/">Basic setup</a>.
          *
          * @method init
          * @param {Object} options Options object to be passed to each editor instance.
@@ -37935,7 +42775,7 @@
             const createId = (elm) => {
                 let id = elm.id;
                 if (!id) {
-                    id = get$a(elm, 'name').filter((name) => !DOM.get(name)).getOrThunk(DOM.uniqueId);
+                    id = get$b(elm, 'name').filter((name) => !DOM.get(name)).getOrThunk(DOM.uniqueId);
                     elm.setAttribute('id', id);
                 }
                 return id;
@@ -37950,7 +42790,7 @@
             const findTargets = (options) => {
                 if (Env.browser.isIE() || Env.browser.isEdge()) {
                     initError('TinyMCE does not support the browser you are using. For a list of supported' +
-                        ' browsers please see: https://www.tiny.cloud/docs/tinymce/7/support/#supportedwebbrowsers');
+                        ' browsers please see: https://www.tiny.cloud/docs/tinymce/8/support/#supportedwebbrowsers');
                     return [];
                 }
                 else if (isQuirksMode) {
@@ -38043,7 +42883,6 @@
          *   ed.windowManager.alert('Hello world!');
          * });
          */
-        // eslint-disable-next-line prefer-arrow/prefer-arrow-functions
         get(id) {
             if (arguments.length === 0) {
                 return editors.slice(0);
@@ -38174,9 +43013,8 @@
          * @return {Boolean} true/false if the command was executed or not.
          */
         execCommand(cmd, ui, value) {
-            var _a;
             const self = this;
-            const editorId = isObject(value) ? (_a = value.id) !== null && _a !== void 0 ? _a : value.index : value;
+            const editorId = isObject(value) ? value.id ?? value.index : value;
             // Manager commands
             switch (cmd) {
                 case 'mceAddEditor': {
@@ -38266,17 +43104,19 @@
         _setBaseUrl(baseUrl) {
             this.baseURL = new URI(this.documentBaseURL).toAbsolute(baseUrl.replace(/\/+$/, ''));
             this.baseURI = new URI(this.baseURL);
-        }
+        },
+        _addLicenseKeyManager: (addOn) => LicenseKeyManagerLoader.add(addOn),
     };
     EditorManager.setup();
 
     // The FakeClipboard has been designed to match the native Clipboard API as closely as possible
+    // https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API
     const setup = () => {
-        const dataValue = value$2();
+        const dataValue = value$1();
         const FakeClipboardItem = (items) => ({
             items,
             types: keys(items),
-            getType: (type) => get$a(items, type).getOrUndefined()
+            getType: (type) => get$b(items, type).getOrUndefined()
         });
         const write = (data) => {
             dataValue.set(data);
@@ -38581,7 +43421,7 @@
         localStorage.setItem(test, test);
         localStorage.removeItem(test);
     }
-    catch (_a) {
+    catch {
         localStorage = create();
     }
     var LocalStorage = localStorage;
@@ -38622,6 +43462,7 @@
             ControlSelection,
             BookmarkManager,
             Selection: EditorSelection,
+            AriaAnnouncer,
             Event: EventUtils.Event
         },
         html: {
@@ -38678,9 +43519,9 @@
             try {
                 module.exports = tinymce;
             }
-            catch (_a) {
+            catch {
                 // It will thrown an error when running this module
-                // within webpack where the module.exports object is sealed
+                // within rspack where the module.exports object is sealed
             }
         }
     };

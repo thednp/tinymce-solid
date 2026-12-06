@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 7.9.1 (2025-05-29)
+ * TinyMCE version 8.11.1 (2026-12-03)
  */
 
 (function () {
@@ -118,11 +118,15 @@
         editor.addShortcut('Meta+S', '', 'mceSave');
     };
 
+    const PLUGIN_CODE = 'save';
     var Plugin = () => {
-        global$2.add('save', (editor) => {
+        global$2.add(PLUGIN_CODE, (editor) => {
             register$2(editor);
             register(editor);
             register$1(editor);
+            return {
+                getMetadata: () => ({ name: 'Save', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 
