@@ -1,85 +1,24 @@
 {
   "name": "tinymce-solid",
-  "version": "0.0.10",
+  "version": "0.1.0",
   "description": "📝 TinyMCE Component for SolidJS",
-  "type": "module",
-  "license": "MIT",
   "keywords": [
+    "editor",
     "solidjs",
     "tinymce",
-    "editor",
-    "wysiwyg",
-    "typescript"
+    "typescript",
+    "wysiwyg"
   ],
   "homepage": "https://thednp.github.io/tinymce-solid",
   "bugs": {
     "url": "https://github.com/thednp/tinymce-solid/issues"
   },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
-  "scripts": {
-    "pre-test": "pnpm clean-coverage",
-    "test": "pnpm pre-test && vitest --config vitest.config.ts",
-    "test-ui": "pnpm pre-test && vitest --config vitest.config-ui.ts",
-    "clean-coverage": "rm -rf coverage .nyc_output",
-    "format": "deno fmt src",
-    "build": "tsup",
-    "build:all": "pnpm build && pnpm build:docs",
-    "dev": "vite serve demo",
-    "build:docs": "vite build demo --config demo/vite.config.docs.ts",
-    "copy:tiny": "cp -a './node_modules/.pnpm/tinymce@7.9.1/node_modules/tinymce' './demo/public'",
-    "serve:docs": "vite serve docs --port 3000",
-    "prepublishOnly": "pnpm up && pnpm format && pnpm lint && pnpm build && pnpm badges",
-    "badges": "npx -p dependency-version-badge update-badge solid-js tinymce typescript vitest vite",
-    "lint": "pnpm lint:types && pnpm lint:code",
-    "lint:code": "deno lint src",
-    "lint:types": "tsc --noEmit src/**/* --jsx preserve",
-    "fix:ts": "deno lint src --fix",
-    "start": "pnpm serve:docs",
-    "serve": "vite preview docs --port 3000",
-    "version": "vite version"
-  },
-  "dependencies": {
-    "solid-js": "^1.9.7",
-    "tinymce": "^7.9.1"
-  },
-  "devDependencies": {
-    "@kobalte/core": "^0.13.9",
-    "@kobalte/utils": "^0.9.1",
-    "@testing-library/jest-dom": "^6.6.3",
-    "@types/node": "^22.15.24",
-    "@types/prop-types": "^15.7.14",
-    "@vitest/browser": "^3.1.4",
-    "@vitest/coverage-istanbul": "^3.1.4",
-    "@vitest/ui": "^3.1.4",
-    "autoprefixer": "^10.4.21",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "jsdom": "^26.1.0",
-    "playwright": "^1.52.0",
-    "postcss": "^8.5.3",
-    "prop-types": "^15.8.1",
-    "tailwind-merge": "^3.3.0",
-    "tailwindcss": "3.4.17",
-    "tailwindcss-animate": "1.0.7",
-    "tsup": "^8.5.0",
-    "tsup-preset-solid": "^2.2.0",
-    "typescript": "^5.8.3",
-    "vite": "^6.3.5",
-    "vite-plugin-compression2": "^1.4.0",
-    "vite-plugin-solid": "^2.11.6",
-    "vitest": "^3.1.4"
-  },
-  "packageManager": "pnpm@9.1.4",
-  "engines": {
-    "node": ">=18"
-  },
+  "license": "MIT",
+  "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "browser": {},
+  "typesVersions": {},
   "exports": {
     "solid": {
       "development": "./dist/dev.jsx",
@@ -96,5 +35,45 @@
       "default": "./dist/index.js"
     }
   },
-  "typesVersions": {}
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "pre-test": "vpr clean-coverage",
+    "test": "vpr pre-test && vp test",
+    "test:watch": "vpr pre-test && vp test watch",
+    "clean-coverage": "rm -rf coverage .nyc_output",
+    "format": "vp fmt src test",
+    "build": "vp pack",
+    "build:all": "vpr build && vpr build:docs",
+    "dev": "vp dev demo",
+    "build:docs": "vp build demo --config demo/vite.config.docs.ts",
+    "copy:tiny": "rm -rf ./demo/public/tinymce && cp -aL ./node_modules/tinymce ./demo/public/tinymce",
+    "serve:docs": "vp preview docs --port 3000",
+    "start": "vpr serve:docs",
+    "install:playwright": "playwright install chromium",
+    "prepublishOnly": "vp up --latest && vpr format && vpr lint && vpr build",
+    "lint": "vpr lint:types && vpr lint:code",
+    "lint:code": "vp lint src test",
+    "lint:types": "tsc --noEmit && tsc --noEmit -p demo/tsconfig.json",
+    "fix:ts": "vp lint src test --fix",
+    "prepare": "vp config"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.4",
+    "solid-js": "^2.0.4",
+    "tinymce": "^8.11.1"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@types/node": "^26.6.11",
+    "@vitest/browser": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "@vitest/coverage-istanbul": "catalog:",
+    "playwright": "^1.65.2",
+    "typescript": "^7.0.2",
+    "unplugin-solid": "^3.0.0",
+    "vite-plus": "catalog:"
+  }
 }

@@ -1,6 +1,6 @@
 import { Show } from "solid-js";
-import { render } from "solid-js/web";
-import { ColorModeProvider, ColorModeScript } from "@kobalte/core";
+import { render } from "@solidjs/web";
+import { ColorModeProvider, ColorModeScript } from "@kobalte/core/color-mode";
 import { Separator } from "./components/ui/separator";
 import Header from "./components/Header";
 import Footer from "./components/Footer";

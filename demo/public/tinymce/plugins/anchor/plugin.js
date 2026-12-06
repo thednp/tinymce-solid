@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 7.9.1 (2025-05-29)
+ * TinyMCE version 8.11.1 (2026-12-03)
  */
 
 (function () {
@@ -215,8 +215,9 @@
         });
     };
 
+    const PLUGIN_CODE = 'anchor';
     var Plugin = () => {
-        global$2.add('anchor', (editor) => {
+        global$2.add(PLUGIN_CODE, (editor) => {
             register$2(editor);
             setup(editor);
             register$1(editor);
@@ -224,6 +225,9 @@
             editor.on('PreInit', () => {
                 registerFormats(editor);
             });
+            return {
+                getMetadata: () => ({ name: 'Anchor', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 

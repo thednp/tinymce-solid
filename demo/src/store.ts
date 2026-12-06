@@ -1,4 +1,4 @@
-import { createSignal, startTransition } from "solid-js";
+import { createSignal } from "solid-js";
 import sampleContent from "./sample.content.json";
 
 const [state, setState] = createSignal(
@@ -10,9 +10,7 @@ const [disabled, setDisabled] = createSignal(false);
 
 const setPersistentState = (newState: string) => {
   setState(newState);
-  startTransition(() => {
-    window.localStorage.setItem("content", newState);
-  });
+  window.localStorage.setItem("content", newState);
 };
 const clear = () => {
   setPersistentState(sampleContent.content);
@@ -20,10 +18,6 @@ const clear = () => {
 
 export const useView = () => [view, setView] as [typeof view, typeof setView];
 export const useState = () =>
-  [state, setPersistentState, clear] as [
-    typeof state,
-    typeof setState,
-    typeof clear,
-  ];
+  [state, setPersistentState, clear] as [typeof state, typeof setState, typeof clear];
 
 export const useDisabled = () => [disabled, setDisabled] as [typeof disabled, typeof setDisabled];

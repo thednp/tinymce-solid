@@ -1,11 +1,11 @@
-import { defineConfig } from "vite";
-import solidPlugin from "vite-plugin-solid";
-// import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "vite-plus";
+import solidPlugin from "@solidjs/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
 export default defineConfig({
   plugins: [
-    // tailwindcss(),
+    tailwindcss(),
     solidPlugin(),
     {
       name: "Replace env variables",
@@ -32,9 +32,12 @@ export default defineConfig({
     target: "ESNext",
   },
   resolve: {
-    alias: {
-      "~": path.resolve(__dirname, "..", "src"),
-      "@": path.resolve(__dirname),
-    },
+    alias: [
+      // Solid 2 moved the web runtime out of `solid-js`; some dependencies
+      // (e.g. @solid-primitives) still import `solid-js/web`.
+      { find: /^solid-js\/web$/, replacement: "@solidjs/web" },
+      { find: "~", replacement: path.resolve(__dirname, "..", "src") },
+      { find: "@", replacement: path.resolve(__dirname) },
+    ],
   },
 });

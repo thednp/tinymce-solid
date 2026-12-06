@@ -1,13 +1,8 @@
 import { Editor as TinyMCEEditor, EditorEvent, Events } from "tinymce";
 
-export type EventHandler<A> = (
-  a: EditorEvent<A>,
-  editor: TinyMCEEditor,
-) => unknown;
+export type EventHandler<A> = (a: EditorEvent<A>, editor: TinyMCEEditor) => unknown;
 
-type EEventHandler<K extends keyof Events.EditorEventMap> = EventHandler<
-  Events.EditorEventMap[K]
->;
+type EEventHandler<K extends keyof Events.EditorEventMap> = EventHandler<Events.EditorEventMap[K]>;
 
 export interface INativeEvents {
   onBeforePaste: EEventHandler<"beforepaste">;
@@ -86,8 +81,37 @@ export interface ITinyEvents {
   onPluginLoadError: EEventHandler<"PluginLoadError">;
   onIconsLoadError: EEventHandler<"IconsLoadError">;
   onLanguageLoadError: EEventHandler<"LanguageLoadError">;
+}
+
+/**
+ * Events emitted by the wrapper itself (script loading), not by TinyMCE.
+ */
+export interface IIntegrationEvents {
   onScriptsLoad: () => void;
   onScriptsLoadError: (err: unknown) => void;
 }
 
-export interface IEvents extends INativeEvents, ITinyEvents {}
+type PropOf<K extends string> = `on${Capitalize<K>}`;
+
+type KnownEventProps = keyof INativeEvents | keyof ITinyEvents | keyof IIntegrationEvents;
+
+/**
+ * Every event in TinyMCE's own `Events.EditorEventMap` that is not already
+ * covered above becomes an `on*` prop automatically, so new TinyMCE events are
+ * supported without touching this file. The case-insensitive comparison
+ * suppresses duplicates (`onBeforepaste` vs `onBeforePaste`, `onKeydown` vs
+ * `onKeyDown`); TinyMCE lowercases event names when dispatching, so the
+ * capitalized prop names bind correctly. The bidirectional compile-time guard
+ * in `EditorTypes.ts` keeps the runtime `eventPropNames` list in sync.
+ */
+type NewEventProps = {
+  [
+    K in keyof Events.EditorEventMap as K extends string
+      ? Lowercase<PropOf<K>> extends Lowercase<KnownEventProps>
+        ? never
+        : PropOf<K>
+      : never
+  ]: K extends string ? EEventHandler<K> : never;
+};
+
+export interface IEvents extends INativeEvents, ITinyEvents, IIntegrationEvents, NewEventProps {}

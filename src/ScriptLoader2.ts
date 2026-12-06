@@ -6,6 +6,8 @@ export interface ScriptItem {
   src: string;
   async?: boolean;
   defer?: boolean;
+  /** CSP nonce applied to the injected <script> tag, if any. */
+  nonce?: string;
 }
 
 interface Id {
@@ -24,13 +26,16 @@ const injectScriptTag = (
   scriptTag.src = item.src;
   scriptTag.async = item.async ?? false;
   scriptTag.defer = item.defer ?? false;
+  if (item.nonce) {
+    scriptTag.setAttribute("nonce", item.nonce);
+  }
 
   const loadHandler = () => {
     scriptTag.removeEventListener("load", loadHandler);
     scriptTag.removeEventListener("error", errorHandler);
     handler(item.src);
   };
-  /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const errorHandler = (err: unknown) => {
     scriptTag.removeEventListener("load", loadHandler);
     scriptTag.removeEventListener("error", errorHandler);
@@ -40,7 +45,7 @@ const injectScriptTag = (
   scriptTag.addEventListener("load", loadHandler);
   scriptTag.addEventListener("error", errorHandler);
 
-  /* istanbul ignore else @preserve */
+  /* istanbul ignore else */
   if (doc.head) {
     doc.head.appendChild(scriptTag);
   }
@@ -67,7 +72,7 @@ const createDocumentScriptLoader = (doc: Document) => {
     item.handlers = [];
   };
 
-  /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const loadScripts = (
     items: ScriptItem[],
     success: () => void,
@@ -115,7 +120,7 @@ const createDocumentScriptLoader = (doc: Document) => {
     }
   };
 
-  /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const deleteScripts = () => {
     for (const item of Object.values(lookup)) {
       const scriptTag = doc.getElementById(item.id);
@@ -142,7 +147,7 @@ const createScriptLoader = () => {
 
   const getDocumentScriptLoader = (doc: Document) => {
     let loader = cache.find((l) => l.getDocument() === doc);
-    /* istanbul ignore else @preserve */
+    /* istanbul ignore else */
     if (loader === undefined) {
       loader = createDocumentScriptLoader(doc);
       cache.push(loader);
@@ -157,9 +162,8 @@ const createScriptLoader = () => {
     success: () => void,
     failure?: (err: unknown) => void,
   ) => {
-    const doLoad = () =>
-      getDocumentScriptLoader(doc).loadScripts(items, success, failure);
-    /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+    const doLoad = () => getDocumentScriptLoader(doc).loadScripts(items, success, failure);
+    /* istanbul ignore next - this should be covered but the browser mode won't register this part */
     if (delay > 0) {
       setTimeout(doLoad, delay);
     } else {
@@ -167,7 +171,7 @@ const createScriptLoader = () => {
     }
   };
 
-  /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const reinitialize = () => {
     for (let loader = cache.pop(); loader != null; loader = cache.pop()) {
       loader.deleteScripts();

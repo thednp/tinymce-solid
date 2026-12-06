@@ -1,7 +1,6 @@
 {
   "$schema": "https://shadcn-solid.com/schema.json",
   "tailwind": {
-    "config": "tailwind.config.js",
     "css": {
       "path": "demo/src/app.css",
       "variable": true

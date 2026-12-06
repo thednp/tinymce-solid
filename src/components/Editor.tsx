@@ -1,5 +1,5 @@
-import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
+import { dynamic } from "@solidjs/web";
 import { type ScriptItem, ScriptLoader } from "../ScriptLoader2";
 import { getTinymce } from "../TinyMCE";
 import {
@@ -19,7 +19,7 @@ import {
   OmittedInitProps,
   Version,
   // IProps,
-} from "./EditorPropTypes";
+} from "./EditorTypes";
 import { Bookmark, Editor as TinyMCEEditor, EditorEvent } from "tinymce";
 
 export const Editor = (props: Partial<IAllProps>) => {
@@ -30,19 +30,25 @@ export const Editor = (props: Partial<IAllProps>) => {
   const tagName = () => props.tagName || "div";
   const contentCss = () => props.contentCss || "default";
   const disabled = () => props.disabled || false;
-  const [editor, setEditor] = createSignal<TinyMCEEditor>();
-  const [currentContent, setCurrentContent] = createSignal<string>(value());
-  const [rollbackTimer, setRollbackTimer] = createSignal<NodeJS.Timeout>();
+  // Plain (non-reactive) state: these are only read from imperative callbacks
+  // and the effect callbacks, which run untracked in Solid 2.
+  let editor: TinyMCEEditor | undefined;
+  // Initialized lazily by the value effect below; reading `value()` eagerly
+  // here would read the caller's signal in an untracked render scope (Solid 2).
+  let currentContent: string | undefined;
+  const [rollbackTimer, setRollbackTimer] = createSignal<ReturnType<typeof setTimeout>>();
   const [valueCursor, setValueCursor] = createSignal<Bookmark>();
-  const [boundHandlers, setBoundHandlers] = createSignal<
-    Record<string, (event: EditorEvent<unknown>) => unknown>
-  >({});
-  const view = () =>
-    props?.elementRef?.ownerDocument.defaultView ??
-      /* istanbul ignore next @preserve */ window;
+  let boundHandlers: Record<string, (event: EditorEvent<unknown>) => unknown> = {};
+  // Solid 2 props are immutable, so the element ref is kept locally instead
+  // of assigning `ref={props.elementRef}` back into props.
+  let elementRef: HTMLDivElement | HTMLTextAreaElement | undefined;
+  const setElementRef = (el: HTMLDivElement | HTMLTextAreaElement) => {
+    elementRef = el;
+  };
+  const view = () => elementRef?.ownerDocument.defaultView ?? /* istanbul ignore next */ window;
 
   const getInitialValue = () => {
-    /* istanbul ignore else @preserve */
+    /* istanbul ignore else */
     if (typeof initialValue() === "string") {
       return initialValue() as string;
     } else if (typeof value() === "string") {
@@ -54,53 +60,50 @@ export const Editor = (props: Partial<IAllProps>) => {
   const getScriptSources = (): ScriptItem[] => {
     const async = props.scriptLoading?.async;
     const defer = props.scriptLoading?.defer;
-    /* istanbul ignore next @preserve */
+    const nonce = props.scriptLoading?.nonce;
+    /* istanbul ignore next */
     if (props.tinymceScriptSrc !== undefined) {
-      /* istanbul ignore next @preserve */
+      /* istanbul ignore next */
       if (typeof props.tinymceScriptSrc === "string") {
-        return [{ src: props.tinymceScriptSrc, async, defer }];
+        return [{ src: props.tinymceScriptSrc, async, defer, nonce }];
       }
       // multiple scripts can be specified which allows for hybrid mode
-      /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+      /* istanbul ignore next - this should be covered but the browser mode won't register this part */
       return (props.tinymceScriptSrc as string[] | ScriptItem[]).map((item) => {
         if (typeof item === "string") {
           // async does not make sense for multiple items unless
           // they are not dependent (which will be unlikely)
-          return { src: item, async, defer };
+          return { src: item, async, defer, nonce };
         } else {
           return item;
         }
       });
     }
 
-    // fallback to the cloud when the tinymceScriptSrc is not specified
-    const channel = (props.cloudChannel || "7") as Version; // `cloudChannel` is in `defaultProps`, so it's always defined.
-    /* istanbul ignore next @preserve */
+    // fallback to the cloud when the tinymceScriptSrc is not specified;
+    // default to channel 8, the TinyMCE major version this package ships with
+    // (this code only runs when no tinymce global is present yet, so there is
+    // no runtime version to read here)
+    const channel = (props.cloudChannel || "8") as Version;
+    /* istanbul ignore next */
     const apiKey = props.apiKey ? props.apiKey : "no-api-key";
-    const cloudTinyJs =
-      `https://cdn.tiny.cloud/1/${apiKey}/tinymce/${channel}/tinymce.min.js`;
-    return [{ src: cloudTinyJs, async, defer }];
+    const cloudTinyJs = `https://cdn.tiny.cloud/1/${apiKey}/tinymce/${channel}/tinymce.min.js`;
+    return [{ src: cloudTinyJs, async, defer, nonce }];
   };
 
   const bindHandlers = (prevProps: Partial<IAllProps>) => {
-    /* istanbul ignore else @preserve */
-    if (editor() !== undefined) {
-      const tinyEditor = editor()!;
+    /* istanbul ignore else */
+    if (editor !== undefined) {
+      const tinyEditor = editor;
 
       // typescript chokes trying to understand the type of the lookup function
-      configHandlers(
-        tinyEditor,
-        prevProps,
-        props,
-        boundHandlers(),
-        (key) => props[key],
-      );
+      configHandlers(tinyEditor, prevProps, props, boundHandlers, (key) => props[key]);
       // check if we should monitor editor changes
       const isValueControlled = (p: Partial<IAllProps>) =>
         p.onEditorChange !== undefined || p.value !== undefined;
       const wasControlled = isValueControlled(prevProps);
       const nowControlled = isValueControlled(props);
-      /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+      /* istanbul ignore next - this should be covered but the browser mode won't register this part */
       if (!wasControlled && nowControlled) {
         tinyEditor.on(changeEvents(), handleEditorChange);
         tinyEditor.on(beforeInputEvent(), handleBeforeInput);
@@ -120,24 +123,24 @@ export const Editor = (props: Partial<IAllProps>) => {
     props.onScriptsLoad?.();
     initialise();
   };
-  /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const errorHandler = (err: unknown) => {
     // console.warn(err);
     props.onScriptsLoadError?.(err);
   };
 
   const initialise = (attempts = 0) => {
-    const target = props.elementRef;
-    /* istanbul ignore next @preserve */
+    const target = elementRef;
+    /* istanbul ignore next */
     if (!target) {
       return; // Editor has been unmounted
     }
-    /* istanbul ignore else @preserve */
+    /* istanbul ignore else */
     if (!isInDoc(target)) {
       // this is probably someone trying to help by rendering us offscreen
       // but we can't do that because the editor iframe must be in the document
       // in order to have state
-      /* istanbul ignore next @preserve */
+      /* istanbul ignore next */
       if (attempts === 0) {
         // we probably just need to wait for the current events to be processed
         setTimeout(() => initialise(1), 1);
@@ -146,14 +149,14 @@ export const Editor = (props: Partial<IAllProps>) => {
         setTimeout(() => initialise(attempts + 1), 100);
       } else {
         // give up, at this point it seems that more polling is unlikely to help
-        /* istanbul ignore next @preserve - this error is thrown on every HMR so we ignore it */
+        /* istanbul ignore next - this error is thrown on every HMR so we ignore it */
         throw new Error("tinymce can only be initialised when in a document");
       }
       return;
     }
 
     const tinymce = getTinymce(view());
-    /* istanbul ignore next @preserve - this error is thrown on every HMR so we can ignore it */
+    /* istanbul ignore next - this error is thrown on every HMR so we can ignore it */
     if (!tinymce) {
       throw new Error("tinymce should have been loaded into global scope");
     }
@@ -169,8 +172,9 @@ export const Editor = (props: Partial<IAllProps>) => {
       plugins: mergePlugins(props.init?.plugins, props.plugins),
       toolbar: props.toolbar ?? props.init?.toolbar,
       ...(props.licenseKey ? { license_key: props.licenseKey } : {}),
-      setup: (editor) => {
-        setEditor(editor);
+      setup: (ed) => {
+        editor = ed;
+        props.editorRef?.(ed);
         bindHandlers({});
 
         // When running in inline mode the editor gets the initial value
@@ -180,42 +184,42 @@ export const Editor = (props: Partial<IAllProps>) => {
         // problem... We avoid it by sneaking in a set content before the first
         // "official" setContent and using TinyMCE to do the sanitization.
         if (props.inline && !isTextareaOrInput(target)) {
-          editor.once("PostRender", (_evt) => {
-            editor.setContent(getInitialValue(), {
+          ed.once("PostRender", (_evt) => {
+            ed.setContent(getInitialValue(), {
               no_events: true,
               event_name: _evt.type,
             });
           });
         }
 
-        /* istanbul ignore next @preserve */
+        /* istanbul ignore next */
         if (props.init && isFunction(props.init.setup)) {
-          props.init.setup(editor);
+          props.init.setup(ed);
         }
       },
-      init_instance_callback: (editor) => {
+      init_instance_callback: (ed) => {
         // check for changes that happened since tinymce.init() was called
         const initialValue = getInitialValue();
-        /* istanbul ignore next @preserve */
-        let newCurrentValue = currentContent() ?? editor.getContent();
-        /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+        /* istanbul ignore next */
+        let newCurrentValue = currentContent ?? ed.getContent();
+        /* istanbul ignore next - this should be covered but the browser mode won't register this part */
         if (newCurrentValue !== initialValue) {
           newCurrentValue = initialValue;
           // same as resetContent in TinyMCE 5
-          editor.setContent(initialValue);
-          editor.undoManager.clear();
-          editor.undoManager.add();
-          editor.setDirty(false);
+          ed.setContent(initialValue);
+          ed.undoManager.clear();
+          ed.undoManager.add();
+          ed.setDirty(false);
         }
-        setCurrentContent(newCurrentValue);
-        /* istanbul ignore next @preserve */
+        currentContent = newCurrentValue;
+        /* istanbul ignore next */
         const isDisabled = disabled() ?? false;
-        /* istanbul ignore next @preserve */
-        setMode(editor, isDisabled ? "readonly" : "design");
+        /* istanbul ignore next */
+        setMode(ed, isDisabled ? "readonly" : "design");
         // ensure existing init_instance_callback is called
-        /* istanbul ignore next @preserve */
+        /* istanbul ignore next */
         if (props.init && isFunction(props.init.init_instance_callback)) {
-          props.init.init_instance_callback(editor);
+          props.init.init_instance_callback(ed);
         }
       },
     };
@@ -226,24 +230,21 @@ export const Editor = (props: Partial<IAllProps>) => {
       target.value = getInitialValue();
     }
 
-    tinymce.init(finalInit);
+    void tinymce.init(finalInit);
   };
   const mountCallback = () => {
-    /* istanbul ignore else @preserve */
+    /* istanbul ignore else */
     if (getTinymce(view()) !== null) {
       initialise();
-    } else if (
-      Array.isArray(props.tinymceScriptSrc) &&
-      props.tinymceScriptSrc.length === 0
-    ) {
+    } else if (Array.isArray(props.tinymceScriptSrc) && props.tinymceScriptSrc.length === 0) {
       props.onScriptsLoadError?.(
         new Error(
           "No `tinymce` global is present but the `tinymceScriptSrc` prop was an empty array.",
         ),
       );
-    } else if (props?.elementRef?.ownerDocument) {
+    } else if (elementRef?.ownerDocument) {
       ScriptLoader.loadList(
-        props.elementRef.ownerDocument,
+        elementRef.ownerDocument,
         getScriptSources(),
         props.scriptLoading?.delay ?? 0,
         successHandler,
@@ -251,84 +252,85 @@ export const Editor = (props: Partial<IAllProps>) => {
       );
     }
   };
-  const cleanUpCallback = () => {
-    const tinyEditor = editor()!;
-    /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+  const cleanUpCallback = (
+    tinyEditor: TinyMCEEditor | undefined = editor,
+    handlers: Record<string, (event: EditorEvent<unknown>) => unknown> = boundHandlers,
+  ) => {
+    /* istanbul ignore next - this should be covered but the browser mode won't register this part */
     if (typeof tinyEditor !== "undefined") {
       tinyEditor.off(changeEvents(), handleEditorChange);
       tinyEditor.off(beforeInputEvent(), handleBeforeInput);
-      tinyEditor.off("keypress", handleEditorChangeSpecial);
+      // bound as "keyup" in bindHandlers, so unbind the same event here
+      tinyEditor.off("keyup", handleEditorChangeSpecial);
       tinyEditor.off("keydown", handleBeforeInputSpecial);
       tinyEditor.off("NewBlock", handleEditorChange);
-      Object.keys(boundHandlers()).forEach((eventName) => {
-        tinyEditor.off(eventName, boundHandlers()[eventName]);
+      Object.keys(handlers).forEach((eventName) => {
+        tinyEditor.off(eventName, handlers[eventName]);
       });
-      setBoundHandlers({});
+      boundHandlers = {};
       tinyEditor.destroy();
       tinyEditor.remove();
-      setEditor();
+      editor = undefined;
+      props.editorRef?.(null);
     }
   };
 
+  // Solid 2 runs effect callbacks untracked, so the callbacks below only read
+  // the tracked compute value and plain (non-reactive) state.
   createEffect(
-    on(value, () => {
-      /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
-      if (value() !== currentContent()) {
-        setCurrentContent(value());
-        editor()?.setContent(value(), { no_events: true, event_name: "input" });
+    () => value(),
+    (newValue) => {
+      /* istanbul ignore next - this should be covered but the browser mode won't register this part */
+      if (newValue !== currentContent) {
+        currentContent = newValue;
+        editor?.setContent(newValue, { no_events: true, event_name: "input" });
       }
-    }),
+    },
   );
 
   createEffect(
-    on(skin, () => {
+    () => skin(),
+    () => {
       cleanUpCallback();
       setTimeout(mountCallback, 1);
-    }),
+    },
   );
 
   createEffect(
-    on(disabled, () => {
-      const tinyEditor = editor();
-      /* istanbul ignore next @preserve */
-      if (tinyEditor?.initialized) {
-        const isDisabled = disabled() ?? false;
-        setMode(tinyEditor, isDisabled ? "readonly" : "design");
+    () => disabled(),
+    (isDisabled) => {
+      /* istanbul ignore next */
+      if (editor?.initialized) {
+        setMode(editor, isDisabled ? "readonly" : "design");
       }
-    }),
+    },
   );
 
-  onMount(mountCallback);
+  onSettled(mountCallback);
   onCleanup(cleanUpCallback);
 
   const changeEvents = () => {
     const isIE = getTinymce(view())?.Env?.browser?.isIE();
-    /* istanbul ignore next @preserve */
+    /* istanbul ignore next */
     return isIE
       ? "change keyup compositionend setcontent CommentChange"
       : "change input compositionend setcontent CommentChange";
   };
 
   const beforeInputEvent = () => {
-    /* istanbul ignore next @preserve */
-    return isBeforeInputEventAvailable()
-      ? "beforeinput SelectionChange"
-      : "SelectionChange";
+    /* istanbul ignore next */
+    return isBeforeInputEventAvailable() ? "beforeinput SelectionChange" : "SelectionChange";
   };
 
   const handleEditorChange = (event: EditorEvent<unknown>) => {
-    const tinyEditor = editor();
-    /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+    const tinyEditor = editor;
+    /* istanbul ignore next - this should be covered but the browser mode won't register this part */
     if (tinyEditor && tinyEditor.initialized && !event.isDefaultPrevented()) {
       const newContent = tinyEditor.getContent();
-      /* istanbul ignore next @preserve */
-      if (
-        props.value !== undefined &&
-        props.value !== newContent &&
-        props.rollback !== false
-      ) {
+      /* istanbul ignore next */
+      if (props.value !== undefined && props.value !== newContent && props.rollback !== false) {
         // start a timer and revert to the value if not applied in time
-        /* istanbul ignore next @preserve */
+        /* istanbul ignore next */
         if (!rollbackTimer()) {
           const newTimer = setTimeout(
             rollbackChange,
@@ -338,10 +340,10 @@ export const Editor = (props: Partial<IAllProps>) => {
         }
       }
 
-      /* istanbul ignore next @preserve */
-      if (newContent !== currentContent()) {
-        setCurrentContent(newContent);
-        /* istanbul ignore next @preserve */
+      /* istanbul ignore next */
+      if (newContent !== currentContent) {
+        currentContent = newContent;
+        /* istanbul ignore next */
         if (isFunction(props.onEditorChange)) {
           props.onEditorChange(newContent, tinyEditor);
         }
@@ -349,38 +351,38 @@ export const Editor = (props: Partial<IAllProps>) => {
     }
   };
 
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const rollbackChange = () => {
-    /* istanbul ignore next @preserve */
-    const tinyEditor = editor();
-    /* istanbul ignore next @preserve */
+    const tinyEditor = editor;
+    /* istanbul ignore next */
     const value = props.value;
-    /* istanbul ignore next @preserve */
-    if (tinyEditor && value && value !== currentContent()) {
+    /* istanbul ignore next */
+    if (tinyEditor && value && value !== currentContent) {
       tinyEditor.undoManager.ignore(() => {
         tinyEditor.setContent(value);
         // only restore cursor on inline editors when they are focused
         // as otherwise it will cause a focus grab
-        /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
+        /* istanbul ignore next - this should be covered but the browser mode won't register this part */
         if (valueCursor() && (!props.inline || tinyEditor.hasFocus())) {
           try {
             tinyEditor.selection.moveToBookmark(valueCursor()!);
-          } catch (_e) {
+          } catch {
             /* ignore */
           }
         }
       });
     }
-    /* istanbul ignore next @preserve */
+    /* istanbul ignore next */
     setRollbackTimer(undefined);
   };
 
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const handleBeforeInput = (event: EditorEvent<unknown>) => {
-    /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
-    const tinyEditor = editor()!;
-    /* istanbul ignore next @preserve - exact same reason */
+    const tinyEditor = editor!;
+    /* istanbul ignore next - exact same reason */
     if (
       props.value !== undefined &&
-      props.value === currentContent() &&
+      props.value === currentContent &&
       tinyEditor &&
       !event.isDefaultPrevented()
     ) {
@@ -390,48 +392,54 @@ export const Editor = (props: Partial<IAllProps>) => {
           // possibly only in inline mode but I'm not taking chances
           // this.valueCursor = tinyEditor.selection.getBookmark(3);
           setValueCursor(tinyEditor.selection.getBookmark(3));
-        } catch (_e) {
+        } catch {
           /* ignore */
         }
       }
     }
   };
 
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const handleEditorChangeSpecial = (evt: EditorEvent<KeyboardEvent>) => {
-    /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
-    if (
-      evt.key === "Enter" ||
-      evt.key === "Backspace" ||
-      evt.key === "Delete"
-    ) {
+    if (evt.key === "Enter" || evt.key === "Backspace" || evt.key === "Delete") {
       handleBeforeInput(evt);
     }
   };
 
+  /* istanbul ignore next - this should be covered but the browser mode won't register this part */
   const handleBeforeInputSpecial = (evt: EditorEvent<KeyboardEvent>) => {
-    /* istanbul ignore next @preserve - this should be covered but the browser mode won't register this part */
-    if (
-      evt.key === "Enter" ||
-      evt.key === "Backspace" ||
-      evt.key === "Delete"
-    ) {
+    if (evt.key === "Enter" || evt.key === "Backspace" || evt.key === "Delete") {
       handleBeforeInput(evt);
     }
   };
+
+  // Solid 2's `dynamic()` does not keep props forwarded to the rendered
+  // element reactive, so the reactive data-* attributes are applied
+  // imperatively on the target element instead.
+  createEffect(
+    () => [disabled(), skin(), contentCss()] as const,
+    ([isDisabled, skinName, css]) => {
+      const el = elementRef;
+      /* istanbul ignore else - the ref is assigned during render, before effects run */
+      if (el) {
+        el.dataset.disabled = String(isDisabled);
+        el.dataset.skin = skinName;
+        el.dataset.css = css;
+      }
+    },
+  );
+
+  // `dynamic()` is the Solid 2 replacement for the deprecated `<Dynamic />`.
+  const Target = dynamic(() => (props.inline ? tagName() : "textarea"));
 
   return (
-    /* istanbul ignore next @preserve */
-    <Dynamic
-      {...props}
-      component={props.inline ? tagName() : "textarea"}
+    /* istanbul ignore next */
+    <Target
       id={id()}
       data-testid={props.testid}
       tabIndex={props.tabIndex}
-      ref={props.elementRef}
+      ref={setElementRef}
       // value={value()}
-      data-disabled={disabled()}
-      data-skin={skin()}
-      data-css={contentCss()}
     />
   );
 };

@@ -8,18 +8,17 @@
     "allowImportingTsExtensions": true,
     "esModuleInterop": true,
     "jsx": "preserve",
-    "jsxImportSource": "solid-js",
+    "jsxImportSource": "@solidjs/web",
     "allowJs": true,
     "strict": true,
+    "skipLibCheck": true,
     "noEmit": true,
-    "types": ["vite/client", "vitest/globals", "node"],
+    "types": ["vite-plus/client", "node"],
     "isolatedModules": true,
-    "baseUrl": ".",
     "paths": {
-      "~/*": ["./src/*"],
-      "@/*": ["./demo/*"],
+      "~/*": ["./src/*"]
     }
   },
-  "include": ["src", "test", "demo"],
-  "exclude": ["node_modules", "dist", "experiments"]
+  "include": ["src", "test"],
+  "exclude": ["node_modules", "dist", "demo", "experiments"]
 }

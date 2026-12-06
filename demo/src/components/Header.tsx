@@ -12,27 +12,27 @@ const Header = () => {
   return (
     <header>
       <nav class="container mx-auto flex flex-row items-center py-4">
-        <h1 class="text-xl font-extrabold mb-0 mr-auto font-stretch-125">
-          TinyMCE <span class="font-weight-600 font-stretch-90">SolidJS Component</span>
+        <h1 class="text-xl font-extrabold mb-0 mr-auto font-stretch-[125%]">
+          TinyMCE <span class="font-semibold font-stretch-[90%]">SolidJS Component</span>
         </h1>
 
         <Show when={view() !== "edit"}>
-          <Button variant="ghost" onclick={() => setView("edit")}>
+          <Button variant="ghost" onClick={() => setView("edit")}>
             Edit
           </Button>
         </Show>
         <Show when={view() !== "home"}>
-          <Button variant="ghost" onclick={() => setView("home")}>
+          <Button variant="ghost" onClick={() => setView("home")}>
             Preview
           </Button>
-          <Button onclick={() => clear()} variant="ghost">
+          <Button onClick={() => clear()} variant="ghost">
             Clear
           </Button>
-          <Button onclick={() => setDisabled(prev => !prev)} variant="ghost">
+          <Button onClick={() => setDisabled((prev) => !prev)} variant="ghost">
             {disabled() ? "Enable" : "Disable"}
           </Button>
         </Show>
-        <Separator orientation="vertical" class="!h-[1.5rem] mx-2" />
+        <Separator orientation="vertical" class="h-[1.5rem]! mx-2" />
         <ModeToggle />
         <Button
           class="h-9 w-9 px-0"

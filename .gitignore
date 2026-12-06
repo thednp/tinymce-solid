@@ -17,6 +17,7 @@ experiments
 docs
 example
 coverage
+.vitest
 *.local
 
 # IDEs and editors

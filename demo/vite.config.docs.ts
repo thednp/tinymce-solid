@@ -1,13 +1,13 @@
-import { defineConfig } from "vite";
-import solidPlugin from "vite-plugin-solid";
+import { defineConfig } from "vite-plus";
+import solidPlugin from "@solidjs/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
 import compression from "vite-plugin-compression2";
-// import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
 export default defineConfig({
   base: "./",
   plugins: [
-    // tailwindcss(),
+    tailwindcss(),
     compression({ include: /\.(html|xml|css|json|js|mjs|svg|woff|woff2)$/ }),
     solidPlugin(),
     {
@@ -37,9 +37,12 @@ export default defineConfig({
     emptyOutDir: true,
   },
   resolve: {
-    alias: {
-      "~": path.resolve(__dirname, "..", "src"),
-      "@": path.resolve(__dirname),
-    },
+    alias: [
+      // Solid 2 moved the web runtime out of `solid-js`; some dependencies
+      // (e.g. @solid-primitives) still import `solid-js/web`.
+      { find: /^solid-js\/web$/, replacement: "@solidjs/web" },
+      { find: "~", replacement: path.resolve(__dirname, "..", "src") },
+      { find: "@", replacement: path.resolve(__dirname) },
+    ],
   },
 });

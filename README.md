@@ -5,11 +5,6 @@
 [![Coverage Status](https://coveralls.io/repos/github/thednp/tinymce-solid/badge.svg)](https://coveralls.io/github/thednp/tinymce-solid)
 [![ci](https://github.com/thednp/tinymce-solid/actions/workflows/ci.yml/badge.svg)](https://github.com/thednp/tinymce-solid/actions/workflows/ci.yml)
 [![Npm Version](https://img.shields.io/npm/v/tinymce-solid)](https://www.npmjs.com/package/tinymce-solid)
-[![solid-js version](https://img.shields.io/badge/solid--js-1.9.7-brightgreen)](https://solidjs.com/)
-[![tinymce version](https://img.shields.io/badge/tinymce-7.9.1-brightgreen)](https://www.tiny.cloud/)
-[![typescript version](https://img.shields.io/badge/typescript-5.8.3-brightgreen)](https://www.typescriptlang.org/)
-[![vitest version](https://img.shields.io/badge/vitest-3.1.4-brightgreen)](https://vitest.dev/)
-[![vite version](https://img.shields.io/badge/vite-6.3.5-brightgreen)](https://github.com/vitejs)
 
 ## About
 
@@ -35,10 +30,16 @@ npm install tinymce-solid
 pnpm install tinymce-solid
 ```
 
-**yarn**
+**bun**
 
 ```
-yarn add tinymce-solid
+bun add tinymce-solid
+```
+
+**vite-plus**
+
+```
+vp add tinymce-solid
 ```
 
 ### Basic Usage
@@ -53,7 +54,7 @@ import { type Editor as TinyEditor } from "tinymce";
 import { Editor } from "tinymce-solid";
 
 export default function App() {
-  let editorRef!: TinyEditor;
+  let editorRef: TinyEditor | null = null;
   const [content, setContent] = createSignal("");
 
   return (
@@ -61,7 +62,7 @@ export default function App() {
       <Editor
         apiKey="your-api-key"
         value={content()}
-        onInit={(_content: string, editor: TinyEditor) => (editorRef = editor)}
+        editorRef={(editor) => (editorRef = editor)}
         init={{
           menubar: false,
           placeholder: "Write an epic story here...",
@@ -119,22 +120,33 @@ export default function App() {
 
 ### Properties
 
-* *skin*: **reactive** - change the skin of the editor
-* *contentCss*: **reactive** - change the styling of the content 
-* *disabled*: **reactive** - toggles the `disabled` property of the editor
-* *value*: **reactive** - the actual content;
-* *initialValue*: **reactive** - the initial content value;
-* *onEditorChange*: `(content: string, editor: Editor) => void` - the callback you can use to update the parent state;
-* *editorRef*: - allows you to hook into the TinyMCE instance for additional functionality;
-* all other TinyMCE properties are non-reactive and should work as designed for the original TinyMCE React component.
-
+- _skin_: **reactive** - change the skin of the editor
+- _contentCss_: **reactive** - change the styling of the content
+- _disabled_: **reactive** - toggles the `disabled` property of the editor
+- _value_: **reactive** - the actual content;
+- _initialValue_: **reactive** - the initial content value;
+- _onEditorChange_: `(content: string, editor: Editor) => void` - the callback you can use to update the parent state;
+- _editorRef_: `(editor: Editor | null) => void` - called with the TinyMCE instance once the editor is set up, and with `null` when it is torn down, so you can hook into the instance for additional functionality;
+- _cloudChannel_: the TinyMCE Cloud channel to load when `tinymceScriptSrc` is not set; defaults to `"8"`, the TinyMCE major version this package ships with;
+- _scriptLoading_: `{ async?, defer?, delay?, nonce? }` - `nonce` is applied to the injected `<script>` tag, for use with a CSP nonce-based policy;
+- **events**: every event from TinyMCE's own `EditorEventMap` is available as an `on*` prop (`onInit`, `onNodeChange`, `onPreInit`, `onResizeWindow`, `onSwitchMode`, `onTableModified`, …) - the list is derived from TinyMCE's types, so events added by newer TinyMCE versions are supported automatically; plus the wrapper's own `onScriptsLoad` / `onScriptsLoadError`;
+- all other TinyMCE `init` options (including TinyMCE 8 additions like `onboarding`, `sandbox_iframes`, `color_map_raw`, `list_max_depth`) are passed through unchanged and are non-reactive, working as designed for the original TinyMCE React component.
 
 ### Some notes
 
 - This package will automatically load the TinyMCE library and its dependencies by the use of the `tinymceScriptSrc` property;
 - You can make use of the dark mode via TinyMCE skins: `skin="oxide-dark"` and `contentCss="dark"` properties, [the demo](https://thednp.github.io/tinymce-solid) is configured to make use of them via `createEffect`;
-- Like the original React adaptation, this component allows you to hook into the TinyMCE instance via an `editorRef` reference.
-- We've added tests powered by Vitest, with a real coverage of ~70%, that is becasue many branches cannot be covered in Vitest browser mode and playwright won't work in some Linux distributions for some reason.
+- Like the original React adaptation, this component allows you to hook into the TinyMCE instance via the `editorRef` prop (or the `onInit` event prop).
+- We've added tests powered by Vitest browser mode (Playwright chromium), with 100% statement/branch/function/line coverage of the library source.
+
+## Contributing & Releasing
+
+See [AGENTS.md](AGENTS.md) for the architecture, development commands, and code
+conventions. Before publishing a release, run the **Publish Check** checklist
+in [AGENTS.md](AGENTS.md#publish-check): green quality gates (`vp check`,
+`vp test` with 100% coverage and no unhandled errors), clean `dist/` bundles
+(no istanbul comments), docs in sync, a release-ready `package.json`, and
+functional CI/publish workflows.
 
 ## Issues
 

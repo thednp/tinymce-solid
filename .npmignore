@@ -8,6 +8,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 pnpm-lock.yaml
+pnpm-workspace.yaml
 node_modules
 demo
 docs
@@ -18,16 +19,15 @@ coverage
 
 # Editor directories and files
 .vscode/*
-.github/*
 !.vscode/extensions.json
 .idea
 .DS_Store
 .gitignore
+.vite-hooks
 
 coverage
 src
 test
 tsconfig.json
-tsup.config.ts
-vitest.config.mts
-vitest.config-ui.mts
+vite.config.ts
+components.json

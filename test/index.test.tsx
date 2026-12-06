@@ -1,227 +1,256 @@
-import { createSignal, Show } from 'solid-js';
-import { render } from "solid-js/web";
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createSignal, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { render } from "@solidjs/web";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vite-plus/test";
 import { type IAllProps } from "~/index";
 
-import { Editor } from './fixtures/Editor';
-import SolidEditor from '~/index';
-import { ScriptLoader } from '~/ScriptLoader2';
-import { Editor as TinyMCE } from 'tinymce';
+import { Editor } from "./fixtures/Editor";
+import SolidEditor from "~/index";
+import { ScriptLoader } from "~/ScriptLoader2";
+import { Editor as TinyMCE } from "tinymce";
 
 describe("Test <SolidEditor />", () => {
-  const container = document.createElement('div');
+  const container = document.createElement("div");
   document.body.append(container);
+  // dispose every render after each test so no editor instance leaks into
+  // the next test (a live editor with a detached iframe breaks the next one)
+  const disposers: (() => void)[] = [];
+  const renderApp = (fn: () => JSX.Element) => {
+    const dispose = render(fn, container);
+    disposers.push(dispose);
+    return dispose;
+  };
 
   beforeEach(() => {
-    container.innerHTML = '';
-  })
+    container.innerHTML = "";
+  });
 
-  it("initializes with cloud scripts", async () => {
-    render(() => <SolidEditor />, container);
-    const editorArea = await vi.waitUntil(() =>
-      container.querySelector('iframe')?.contentWindow?.document.getElementById('tinymce'),
-      { timeout: 1500, interval: 50 }
-    );
-    expect(editorArea).to.exist;
+  afterEach(() => {
+    while (disposers.length > 0) disposers.pop()!();
+  });
+
+  it("loads cloud scripts from the TinyMCE 8 channel by default", async () => {
+    // stub the actual load: the CDN build would replace the local `tinymce`
+    // global for every later test in this page
+    const loadSpy = vi.spyOn(ScriptLoader, "loadList").mockImplementation(() => {});
+    renderApp(() => <SolidEditor />);
+    await vi.waitUntil(() => loadSpy.mock.calls.length === 1, { timeout: 1000, interval: 50 });
+    // the cloud fallback defaults to the TinyMCE 8 channel
+    expect(loadSpy.mock.calls[0]?.[1]?.[0]?.src).toContain("/tinymce/8/");
+    loadSpy.mockRestore();
   });
 
   it("renders the editor target with DIV tag", () => {
-    render(() => <Editor inline />, container);
-    const target = container.querySelector('div');
+    renderApp(() => <Editor inline />);
+    const target = container.querySelector("div");
 
     expect(target).to.exist;
   });
 
-  it("removes TinyMCE instance on unmount", async () => {
-    const [mounted, setMounted] = createSignal(true);
-    render(() => <Show fallback={'Not mounted'} when={mounted()}><Editor /></Show>, container);
+  it("initializes inline mode on a DIV target with initialValue", async () => {
+    let editorInstance: TinyMCE | undefined;
+    renderApp(() => (
+      <Editor
+        inline
+        initialValue="<p>inline-initial</p>"
+        onInit={(_, ed) => (editorInstance = ed)}
+      />
+    ));
 
-    const editorArea = await vi.waitUntil(() =>
-      container.querySelector('iframe')?.contentWindow?.document.getElementById('tinymce'),
-      { timeout: 1000, interval: 50 }
-    );
-    expect(editorArea).to.exist;
+    // inline mode edits the DIV in place: no iframe is created
+    expect(container.querySelector("div")).to.exist;
+    expect(container.querySelector("iframe")).toBeNull();
 
-    setTimeout(() => {
-      setMounted(false);
-    }, 1100)
-
-    setTimeout(() => {
-      expect(editorArea).to.not.exist;
-    }, 1200)
+    await vi.waitUntil(() => editorInstance?.initialized === true, { timeout: 2000, interval: 50 });
+    // the initial value is snuck in on PostRender so TinyMCE sanitizes it
+    await vi.waitUntil(() => editorInstance!.getContent().includes("inline-initial"), {
+      timeout: 2000,
+      interval: 50,
+    });
+    expect(editorInstance!.getContent()).to.contain("inline-initial");
   });
 
-  it("reinitialize on demand", async () => {
-    render(() => <SolidEditor licenseKey='gpl' tinymceScriptSrc={['tinymce/tinymce.js']} />, container);
+  it("initializes a self-hosted editor without a license key", async () => {
+    let editorInstance: TinyMCE | undefined;
+    renderApp(() => (
+      <SolidEditor
+        tinymceScriptSrc={import.meta.env.BASE_URL + "tinymce/tinymce.js"}
+        onInit={(_, ed) => (editorInstance = ed)}
+      />
+    ));
 
-    const editorArea = await vi.waitUntil(() =>
-      container.querySelector('iframe')?.contentWindow?.document.getElementById('tinymce'),
-      { timeout: 1000, interval: 50 }
+    await vi.waitUntil(() => editorInstance?.initialized === true, { timeout: 2000, interval: 50 });
+    expect(container.querySelector("iframe")).to.exist;
+    expect(editorInstance!.getContent()).to.equal("");
+  });
+
+  it("removes TinyMCE instance on unmount", async () => {
+    const [mounted, setMounted] = createSignal(true);
+    renderApp(() => (
+      <Show fallback={"Not mounted"} when={mounted()}>
+        <Editor />
+      </Show>
+    ));
+
+    const editorArea = await vi.waitUntil(
+      () => container.querySelector("iframe")?.contentWindow?.document.getElementById("tinymce"),
+      { timeout: 2000, interval: 50 },
     );
     expect(editorArea).to.exist;
 
-    setTimeout(() => {
-      ScriptLoader.reinitialize();
-      expect(editorArea).to.not.exist;
-    }, 1100)
+    setMounted(false);
+    await vi.waitUntil(() => container.querySelector("iframe") === null, {
+      timeout: 2000,
+      interval: 50,
+    });
+    expect(container.querySelector("iframe")).toBeNull();
+  });
 
-    setTimeout(() => {
-      expect(editorArea).to.exist;
-    }, 1200)
+  it("reinitializes the script loader on demand", async () => {
+    const success = vi.fn();
+    const src = "data:text/javascript;base64,dm9pZCAx";
+    ScriptLoader.loadList(document, [{ src }], 0, success);
+    await vi.waitUntil(() => success.mock.calls.length === 1, { timeout: 1000, interval: 50 });
+    expect(document.head.querySelector(`script[src='${src}']`)).to.exist;
 
+    ScriptLoader.reinitialize();
+    expect(document.head.querySelector(`script[src='${src}']`)).toBeNull();
   });
 
   it("reacts to CONTENT changes", async () => {
-    const [content, setContent] = createSignal('<p>Hello TinyMCE!</p>');
+    const [content, setContent] = createSignal("<p>Hello TinyMCE!</p>");
 
-    const SolidEditor = () => {
-      return (
-        <Editor
-          id="tiny-mce-test"
-          initialValue='Some initial Value'
-          value={content()}
-          init={{
-            height: 500,
-            menubar: false,
-            placeholder: "Type an email content here...",
-            file_picker_types: "image",
-            plugins:
-              "preview importcss searchreplace autolink autosave save directionality code visualblocks visualchars fullscreen image link media codesample table charmap pagebreak nonbreaking anchor insertdatetime advlist lists wordcount help charmap quickbars emoticons accordion help",
-            toolbar:
-              "undo redo | blocks fontfamily fontsize | bold italic underline strikethrough | align numlist bullist | link image | table media | lineheight outdent indent| forecolor backcolor removeformat | charmap emoticons | code fullscreen preview | save print | accordion accordionremove | pagebreak anchor codesample | ltr rtl | help",
-          }}
-          onEditorChange={(newContent: string) => {
-            setContent(newContent);
-          }}
-        />
-      );
-    };
+    renderApp(() => (
+      <Editor
+        value={content()}
+        onEditorChange={(newContent: string) => {
+          setContent(newContent);
+        }}
+      />
+    ));
 
-    render(() => <SolidEditor />, container);
+    const editorArea = await vi.waitUntil(
+      () => container.querySelector("iframe")?.contentWindow?.document.getElementById("tinymce"),
+      { timeout: 2000, interval: 50 },
+    );
+    await vi.waitUntil(() => editorArea?.innerText.includes("Hello TinyMCE!"), {
+      timeout: 1000,
+      interval: 50,
+    });
 
-    const editorArea = await vi.waitUntil(() => {
-      return container.querySelector('iframe')?.contentWindow?.document.getElementById('tinymce');
-    }, { timeout: 1000, interval: 50 });
-    expect(editorArea).to.exist;
-
-    setTimeout(() => {
-      expect(editorArea?.innerText).to.contain('Hello TinyMCE!');
-      setContent('New Content');
-    }, 1100)
-
-    setTimeout(() => {
-      expect(editorArea?.innerText).to.contain('New Content');
-    }, 1200);
-
-    setTimeout(() => {
-      // console.log(editorArea.innerText);
-      expect(editorArea?.innerText).to.contain('testtext');
-      expect(editorArea?.innerHTML).to.equal(content());
-    }, 1300);
-
-  });
-
-  it("reacts to keyboard inputs", async () => {
-    const [content, setContent] = createSignal('');
-
-    const SolidEditor = () => {
-      return (
-        <Editor
-          value={content()}
-          onEditorChange={(newContent: string) => {
-            setContent(newContent);
-          }}
-        />
-      );
-    };
-
-    render(() => <SolidEditor />, container);
-
-    const editorArea = await vi.waitUntil(() => {
-      return container.querySelector('iframe')?.contentWindow?.document.getElementById('tinymce');
-    }, { timeout: 1000, interval: 50 });
-    expect(editorArea).to.exist;
-
-    setTimeout(() => {
-      editorArea.focus();
-      'testtext'.split('').forEach(c => {
-        editorArea.dispatchEvent(new KeyboardEvent('keypress', { key: c }));
-      })
-    }, 1100);
-
-    setTimeout(() => {
-      expect(editorArea?.innerText).to.contain('testtext');
-      expect(editorArea?.innerHTML).to.equal(content());
-    }, 1200);
-
+    setContent("<p>New Content</p>");
+    await vi.waitUntil(() => editorArea?.innerText.includes("New Content"), {
+      timeout: 1000,
+      interval: 50,
+    });
+    expect(editorArea?.innerText).to.contain("New Content");
   });
 
   it("reacts to theme changes", async () => {
     const [skin, setSkin] = createSignal<IAllProps["skin"]>("oxide");
     const [css, setCss] = createSignal<IAllProps["contentCss"]>("default");
-    const ToggleDark = () => <button id="dark" onClick={() => {
-      setCss(prev => prev === 'default' ? 'dark' : 'default')
-      setSkin(prev => prev === 'oxide' ? 'oxide-dark' : 'oxide')
-    }}>{css() === 'default' ? "LIGHT" : "DARK"}</button>;
-    render(() => <><ToggleDark /><Editor skin={skin()} contentCss={css()} /></>, container);
-    const textarea = document.querySelector('textarea');
+    renderApp(() => <Editor skin={skin()} contentCss={css()} />);
+    const textarea = container.querySelector("textarea");
 
-    const editorArea = await vi.waitUntil(() =>
-      container.querySelector('iframe')?.contentWindow?.document.getElementById('tinymce'), { timeout: 1000, interval: 50 }
+    await vi.waitUntil(() => container.querySelector("iframe"), { timeout: 2000, interval: 50 });
+
+    setSkin("oxide-dark");
+    setCss("dark");
+    await vi.waitUntil(
+      () => textarea?.dataset.skin === "oxide-dark" && textarea?.dataset.css === "dark",
+      { timeout: 2000, interval: 50 },
     );
-    expect(editorArea).to.exist;
+    expect(textarea?.dataset.skin).to.equal("oxide-dark");
+    expect(textarea?.dataset.css).to.equal("dark");
 
-    setTimeout(() => {
-      document.getElementById('dark')?.click()
-    }, 1200);
-
-    setTimeout(() => {
-      expect(textarea?.dataset.skin).to.equal('oxide-dark');
-      expect(textarea?.dataset.css).to.equal('dark');
-    }, 1300)
-  
-    setTimeout(() => {
-      document.getElementById('dark')?.click()
-    }, 1400);
-
-    setTimeout(() => {
-      expect(textarea?.dataset.skin).to.equal('oxide');
-      expect(textarea?.dataset.css).to.equal('default');
-    }, 1500)
+    setSkin("oxide");
+    setCss("default");
+    await vi.waitUntil(
+      () => textarea?.dataset.skin === "oxide" && textarea?.dataset.css === "default",
+      { timeout: 2000, interval: 50 },
+    );
+    expect(textarea?.dataset.skin).to.equal("oxide");
+    expect(textarea?.dataset.css).to.equal("default");
   });
 
   it("reacts to DISABLED changes", async () => {
-    let editorRef: TinyMCE;
+    let editorInstance: TinyMCE | undefined;
     const [disabled, setDisabled] = createSignal(false);
-    const ToggleDisabled = () => <button id="disable" onClick={() => setDisabled(prev => !prev)}>{disabled() ? 'ENABLE' : 'DISABLE'}</button>
 
-    render(() => <><ToggleDisabled /><Editor onInit={(_, ed) => editorRef = ed} disabled={disabled()} /></>, container);
-    const textarea = document.querySelector('textarea');
+    renderApp(() => <Editor onInit={(_, ed) => (editorInstance = ed)} disabled={disabled()} />);
+    const textarea = container.querySelector("textarea");
 
-    const editorArea = await vi.waitUntil(() => {
-      return container.querySelector('iframe')?.contentWindow?.document.getElementById('tinymce');
-    }, { timeout: 1000, interval: 50 });
-    expect(editorArea).to.exist;
+    await vi.waitUntil(() => container.querySelector("iframe"), { timeout: 2000, interval: 50 });
+    expect(editorInstance).to.not.be.undefined;
 
-    document.getElementById('disable')?.click();
+    setDisabled(true);
+    await vi.waitUntil(() => textarea?.dataset.disabled === "true", {
+      timeout: 1000,
+      interval: 50,
+    });
+    expect(textarea?.dataset.disabled).to.equal("true");
 
-    setTimeout(() => {
-      expect(editorRef).to.not.be.undefined;
+    setDisabled(false);
+    await vi.waitUntil(() => textarea?.dataset.disabled === "false", {
+      timeout: 1000,
+      interval: 50,
+    });
+    expect(textarea?.dataset.disabled).to.equal("false");
+  });
 
-      expect(textarea?.dataset.disabled).to.equal('true');
-      document.getElementById('disable')?.click()
-    }, 100)
+  it("binds auto-derived TinyMCE 8 event props (onPreInit, onResizeWindow)", async () => {
+    const onPreInit = vi.fn();
+    const onResizeWindow = vi.fn();
+    renderApp(() => <Editor onPreInit={onPreInit} onResizeWindow={onResizeWindow} />);
 
-    setTimeout(() => {
-      expect(textarea?.dataset.disabled).to.equal('false');
-    }, 150)
-  
-    setTimeout(() => {
-      document.getElementById('disable')?.click()
-    }, 200)
+    await vi.waitUntil(() => container.querySelector("iframe"), { timeout: 2000, interval: 50 });
+    expect(onPreInit).toHaveBeenCalledTimes(1);
+    expect(onResizeWindow).not.toHaveBeenCalled();
 
-    setTimeout(() => {
-      expect(textarea?.dataset.disabled).to.equal('true');
-    }, 250)
+    // TinyMCE re-dispatches the native window resize as ResizeWindow
+    window.dispatchEvent(new Event("resize"));
+    await vi.waitUntil(() => onResizeWindow.mock.calls.length === 1, {
+      timeout: 1000,
+      interval: 50,
+    });
+  });
+
+  it("calls editorRef with the editor instance, then null on unmount", async () => {
+    const editorRef = vi.fn();
+    const [mounted, setMounted] = createSignal(true);
+    renderApp(() => (
+      <Show fallback={"Not mounted"} when={mounted()}>
+        <Editor editorRef={editorRef} />
+      </Show>
+    ));
+
+    await vi.waitUntil(() => container.querySelector("iframe"), { timeout: 2000, interval: 50 });
+    // editorRef fires in setup(), so the same instance reference initializes later
+    const instance = editorRef.mock.calls[0]?.[0] as TinyMCE;
+    expect(instance).toBeTruthy();
+    await vi.waitUntil(() => instance.initialized === true, { timeout: 1000, interval: 50 });
+
+    setMounted(false);
+    await vi.waitUntil(() => editorRef.mock.calls.at(-1)?.[0] === null, {
+      timeout: 1000,
+      interval: 50,
+    });
+  });
+
+  it("applies scriptLoading nonce to injected script tags", async () => {
+    const success = vi.fn();
+    ScriptLoader.loadList(
+      document,
+      [{ src: "data:text/javascript;base64,dm9pZCAw", nonce: "test-nonce-123" }],
+      0,
+      success,
+    );
+    await vi.waitUntil(() => success.mock.calls.length === 1, { timeout: 1000, interval: 50 });
+    const tag = document.head.querySelector(
+      "script[src^='data:text/javascript']",
+    ) as HTMLScriptElement | null;
+    expect(tag).to.exist;
+    expect(tag?.nonce).to.equal("test-nonce-123");
+    ScriptLoader.reinitialize();
   });
 });

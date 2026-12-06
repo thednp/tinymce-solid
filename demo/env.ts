@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  MODE: "development" | "production" | string;
+  MODE: string;
   BASE_URL: string;
 }
 

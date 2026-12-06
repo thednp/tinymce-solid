@@ -1,8 +1,12 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "paths": {
+      "~/*": ["../src/*"],
+      "@/*": ["./*"]
+    }
   },
-  "include": ["./src/**/*"],
-  "exclude": ["node_modules", "dist"]
+  "include": ["./src/**/*", "./env.ts", "./vite.config.ts", "./vite.config.docs.ts"],
+  "exclude": ["node_modules", "dist", "public"]
 }

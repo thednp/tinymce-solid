@@ -1,0 +1,61 @@
+# tinymce-solid
+
+> A SolidJS wrapper component around TinyMCE, forked from the official
+> `tinymce-react` component. The default export is the `<Editor />` component:
+> it loads the TinyMCE script (cloud or self-hosted via `tinymceScriptSrc`),
+> initializes the editor, syncs the `value` prop through `onEditorChange`, and
+> removes the instance on unmount.
+
+## Documentation
+
+- [README](README.md): Installation, quick start, and the full prop reference.
+- [Live demo](https://thednp.github.io/tinymce-solid): Demo app built from `demo/`.
+- [Agent guide](AGENTS.md): Architecture, commands, conventions, testing, contribution boundaries, and the pre-release **Publish Check** checklist (quality gates, clean `dist/` bundles, docs in sync, release-ready manifest, functional CI/publish workflows).
+- [Changelog](CHANGELOG.md): Release history using Keep a Changelog structure.
+- [License](LICENSE): MIT license.
+- [Package manifest](package.json): Package exports, scripts, and dependencies.
+- [Vite+ guide](https://viteplus.dev/guide/): Official documentation for the development toolchain.
+
+## Source Map
+
+- [Public entry](src/index.tsx): Exports the `Editor` component and `IAllProps`.
+- [Editor component](src/components/Editor.tsx): The `<Editor />` implementation (Solid 2).
+- [Prop types](src/components/EditorTypes.ts): `IAllProps` and prop types (TypeScript only, no runtime PropTypes).
+- [Script loader](src/ScriptLoader2.ts): TinyMCE script loading and reinitialization.
+- [Helpers](src/Utils.ts): Shared utilities.
+- [Events](src/Events.ts): TinyMCE event-name types.
+- [Tests](test/index.test.tsx): Browser-mode suite (Vitest + Playwright chromium) against a local TinyMCE bundle.
+- [Demo app](demo/src/app.tsx): Demo app (Tailwind CSS v4, Kobalte UI) in the `demo/` workspace package with its own `package.json`, `vite.config.ts`, and `tsconfig.json`.
+
+## Development
+
+- [Vite+ configuration](vite.config.ts): Formatting, linting, type checking, testing, staged-file configuration, and the `pack` library build.
+- [Library build](vite.config.ts): `vp pack` (tsdown/rolldown + `unplugin-solid`) producing `dist/index.js` + `index.d.ts` (production ESM), `dist/dev.js` (development ESM), and `dist/index.jsx` + `dev.jsx` (JSX preserved for the `solid` export condition).
+- [Demo config](demo/vite.config.ts): Dev server for the demo app (`vp run dev`).
+- [Docs build config](demo/vite.config.docs.ts): Builds the demo into `docs/` for GitHub Pages.
+- [Tailwind theme](demo/src/app.css): Tailwind CSS v4 CSS-first theme (`@theme`, `@custom-variant`).
+- [TypeScript configuration](tsconfig.json): Strict compiler settings, `jsxImportSource: "@solidjs/web"`, and the `~` / `@` aliases (`demo/tsconfig.json` extends it for the demo package).
+- [CI workflow](.github/workflows/ci.yml): Automated validation, coverage, build, and docs deployment.
+
+Use Vite+ from the repository root:
+
+```sh
+vp install
+vp check
+vp test
+vp pack
+vp run dev
+```
+
+Run `vp check` and `vp test` after source or test changes. Run `vp pack` for
+changes affecting package entry points, declarations, exports, or the build,
+and `vp run build:docs` for demo changes. Tests use `vite-plus/test`;
+Vitest is provided by Vite+, not installed as a direct dependency. Do not edit
+generated files in `dist/`, `docs/`, `coverage/`, or `node_modules/`.
+
+## Optional
+
+- [GitHub repository](https://github.com/thednp/tinymce-solid): Issues, releases, and project history.
+- [npm package](https://www.npmjs.com/package/tinymce-solid): Published package and installation details.
+- [TinyMCE](https://www.tiny.cloud/docs/tinymce/7/): Official editor documentation.
+- [tinymce-react](https://github.com/tinymce/tinymce-react): Original upstream component this package is forked from.

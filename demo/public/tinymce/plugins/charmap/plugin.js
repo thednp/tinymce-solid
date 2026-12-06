@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 7.9.1 (2025-05-29)
+ * TinyMCE version 8.11.1 (2026-12-03)
  */
 
 (function () {
@@ -18,13 +18,12 @@
 
     /* eslint-disable @typescript-eslint/no-wrapper-object-types */
     const hasProto = (v, constructor, predicate) => {
-        var _a;
         if (predicate(v, constructor.prototype)) {
             return true;
         }
         else {
             // String-based fallback time
-            return ((_a = v.constructor) === null || _a === void 0 ? void 0 : _a.name) === constructor.name;
+            return v.constructor?.name === constructor.name;
         }
     };
     const typeOf = (x) => {
@@ -75,6 +74,11 @@
      * strict-null-checks
      */
     class Optional {
+        tag;
+        value;
+        // Sneaky optimisation: every instance of Optional.none is identical, so just
+        // reuse the same object
+        static singletonNone = new Optional(false);
         // The internal representation has a `tag` and a `value`, but both are
         // private: able to be console.logged, but not able to be accessed by code
         constructor(tag, value) {
@@ -242,7 +246,7 @@
          */
         getOrDie(message) {
             if (!this.tag) {
-                throw new Error(message !== null && message !== void 0 ? message : 'Called getOrDie on None');
+                throw new Error(message ?? 'Called getOrDie on None');
             }
             else {
                 return this.value;
@@ -306,12 +310,7 @@
             return this.tag ? `some(${this.value})` : 'none()';
         }
     }
-    // Sneaky optimisation: every instance of Optional.none is identical, so just
-    // reuse the same object
-    Optional.singletonNone = new Optional(false);
 
-    /* eslint-disable @typescript-eslint/unbound-method */
-    const nativeSlice = Array.prototype.slice;
     const nativePush = Array.prototype.push;
     const map = (xs, f) => {
         // pre-allocating array size when it's guaranteed to be known
@@ -364,7 +363,6 @@
         return r;
     };
     const bind = (xs, f) => flatten(map(xs, f));
-    isFunction(Array.from) ? Array.from : (x) => nativeSlice.call(x);
 
     const Cell = (initial) => {
         let value = initial;
@@ -976,14 +974,18 @@
         });
     };
 
+    const PLUGIN_CODE = 'charmap';
     var Plugin = () => {
-        global$1.add('charmap', (editor) => {
+        global$1.add(PLUGIN_CODE, (editor) => {
             register$2(editor);
             const charMap = getCharMap(editor);
             register$1(editor, charMap);
             register(editor);
             init(editor, charMap[0]);
-            return get(editor);
+            return {
+                ...get(editor),
+                getMetadata: () => ({ name: 'Character Map', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 

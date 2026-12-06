@@ -1,5 +1,5 @@
 /**
- * TinyMCE version 7.9.1 (2025-05-29)
+ * TinyMCE version 8.11.1 (2026-12-03)
  */
 
 (function () {
@@ -9,13 +9,12 @@
 
     /* eslint-disable @typescript-eslint/no-wrapper-object-types */
     const hasProto = (v, constructor, predicate) => {
-        var _a;
         if (predicate(v, constructor.prototype)) {
             return true;
         }
         else {
             // String-based fallback time
-            return ((_a = v.constructor) === null || _a === void 0 ? void 0 : _a.name) === constructor.name;
+            return v.constructor?.name === constructor.name;
         }
     };
     const typeOf = (x) => {
@@ -40,8 +39,6 @@
     const isArray = isType('array');
     const isFunction = isSimpleType('function');
 
-    /* eslint-disable @typescript-eslint/unbound-method */
-    const nativeSlice = Array.prototype.slice;
     const nativePush = Array.prototype.push;
     const map = (xs, f) => {
         // pre-allocating array size when it's guaranteed to be known
@@ -70,7 +67,6 @@
         return r;
     };
     const bind = (xs, f) => flatten(map(xs, f));
-    isFunction(Array.from) ? Array.from : (x) => nativeSlice.call(x);
 
     var global$3 = tinymce.util.Tools.resolve('tinymce.dom.DOMUtils');
 
@@ -203,7 +199,7 @@
             try {
                 rules = styleSheet.cssRules || styleSheet.rules;
             }
-            catch (_a) {
+            catch {
                 // Firefox fails on rules to remote domain for example:
                 // @import url(//fonts.googleapis.com/css?family=Pathway+Gothic+One);
             }
@@ -231,7 +227,7 @@
                 append(styleSheet);
             });
         }
-        catch (_a) {
+        catch {
             // Ignore
         }
         return selectors;
@@ -385,11 +381,15 @@
         };
     };
 
+    const PLUGIN_CODE = 'importcss';
     var Plugin = () => {
-        global$4.add('importcss', (editor) => {
+        global$4.add(PLUGIN_CODE, (editor) => {
             register(editor);
             setup(editor);
-            return get(editor);
+            return {
+                ...get(editor),
+                getMetadata: () => ({ name: 'Import CSS', type: 'opensource', slug: PLUGIN_CODE })
+            };
         });
     };
 

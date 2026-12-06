@@ -1,10 +1,11 @@
 import Editor, { type IAllProps } from "~/index";
-import { useColorMode } from "@kobalte/core";
+import { useColorMode } from "@kobalte/core/color-mode";
 import { createEffect, createSignal } from "solid-js";
 import { useState } from "../store";
 import { useDisabled } from "../store";
 
-const tinymceURL = import.meta.env.BASE_URL +
+const tinymceURL =
+  import.meta.env.BASE_URL +
   (import.meta.env.MODE === "production"
     ? "tinymce/tinymce.min.js" // the tinymce is copied to assets at build time
     : "tinymce/tinymce.js");
@@ -16,10 +17,13 @@ const SolidEditor = () => {
   const [skin, setSkin] = createSignal<IAllProps["skin"]>("oxide");
   const [css, setCss] = createSignal<IAllProps["contentCss"]>("default");
 
-  createEffect(() => {
-    setSkin(() => (colorMode() === "dark" ? "oxide-dark" : "oxide"));
-    setCss(() => (colorMode() === "dark" ? "dark" : "default"));
-  });
+  createEffect(
+    () => colorMode(),
+    (mode) => {
+      setSkin(mode === "dark" ? "oxide-dark" : "oxide");
+      setCss(mode === "dark" ? "dark" : "default");
+    },
+  );
 
   return (
     <Editor
@@ -30,7 +34,7 @@ const SolidEditor = () => {
       licenseKey="gpl"
       tinymceScriptSrc={tinymceURL}
       init={{
-        height:500,
+        height: 500,
         menubar: false,
         placeholder: "Type an email content here...",
         file_picker_types: "image",
