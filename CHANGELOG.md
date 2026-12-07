@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-07
+
+### Fixed
+
+- Fixed a CI-only test failure: the "cloud scripts" test restored its
+  `ScriptLoader.loadList` spy immediately, but the component's skin effect
+  re-runs `mountCallback` via `setTimeout(…, 1)`, so the real
+  `cdn.tiny.cloud/1/no-api-key/…` script was injected afterwards and replaced
+  `window.tinymce` with the cloud build for every later test in the page
+  (cloud editors go read-only via online validation, which made the
+  no-license-key test time out). The spy now stays active for a short grace
+  period covering the deferred re-mount, and `vi.restoreAllMocks()` runs in
+  `afterEach` as a safety net.
+- Added the `repository` field to `package.json`
+  (`git+https://github.com/thednp/tinymce-solid.git`): npm sigstore
+  provenance validation rejects publishes whose `repository.url` is empty.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
