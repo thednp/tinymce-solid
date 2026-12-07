@@ -9,11 +9,11 @@
     "preview": "vp preview ../docs --port 3000"
   },
   "dependencies": {
-    "@kobalte/core": "^2.0.0",
-    "@solidjs/web": "^2.0.4",
+    "@kobalte/core": "^2.1.0",
+    "@solidjs/web": "^2.0.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "solid-js": "^2.0.4",
+    "solid-js": "^2.0.5",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {

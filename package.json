@@ -1,6 +1,6 @@
 {
   "name": "tinymce-solid",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "📝 TinyMCE Component for SolidJS",
   "keywords": [
     "editor",
@@ -18,7 +18,17 @@
     "type": "git",
     "url": "git+https://github.com/thednp/tinymce-solid.git"
   },
+  "files": [
+    "dist",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "llms.txt",
+    "CHANGELOG.md",
+    "package.json",
+    "LICENSE"
+  ],
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -56,17 +66,13 @@
     "copy:tiny": "rm -rf ./demo/public/tinymce && cp -aL ./node_modules/tinymce ./demo/public/tinymce",
     "serve:docs": "vp preview --outDir docs --port 3000",
     "start": "vpr serve:docs",
-    "install:playwright": "playwright install chromium",
-    "prepublishOnly": "vp up --latest && vpr format && vpr lint && vpr build && vp check --fix",
-    "lint": "vpr lint:types && vpr lint:code",
-    "lint:code": "vp lint src test",
-    "lint:types": "tsc --noEmit && tsc --noEmit -p demo/tsconfig.json",
-    "fix:ts": "vp lint src test --fix",
+    "install:playwright": "vpx playwright install chromium",
+    "prepublishOnly": "vp up --latest && vp check --fix",
     "prepare": "vp config"
   },
   "dependencies": {
-    "@solidjs/web": "^2.0.4",
-    "solid-js": "^2.0.4",
+    "@solidjs/web": "^2.0.5",
+    "solid-js": "^2.0.5",
     "tinymce": "^8.11.1"
   },
   "devDependencies": {

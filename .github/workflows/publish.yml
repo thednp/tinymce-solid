@@ -28,10 +28,10 @@ jobs:
         run: vpx playwright install --with-deps chromium
 
       - name: Build
-        run: vp run build
+        run: vp pack
 
       - name: Test
-        run: vpr test
+        run: vp test
 
       - name: Publish to npm
         run: vp pm publish --provenance --access public --no-git-checks
